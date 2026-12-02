@@ -677,7 +677,7 @@ function progressCard(s){
       <div style="min-width:0">
         <div class="sub" style="text-transform:uppercase;letter-spacing:.08em;font-weight:700;font-size:12px">Seit Start</div>
         <div class="bigdelta num">${lost>=0?"−":"+"}${fmt(Math.abs(lost))}<span style="font-size:26px"> kg</span></div>
-        <div class="sub num">${fmt(s.first.weight)} → ${fmt(s.last.weight)} kg in ${days} Tagen${s.changePct!=null?` · ${sign(s.changePct)} %`:""}</div>
+        <div class="sub num">${fmt(s.first.weight)} → ${fmt(s.last.weight)} kg in ${days} Tagen (${(days/7).toLocaleString("de-DE",{minimumFractionDigits:1,maximumFractionDigits:1})} Wochen)${s.changePct!=null?` · ${sign(s.changePct)} %`:""}</div>
       </div>
       ${ring}
     </div>

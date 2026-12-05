@@ -2262,7 +2262,7 @@ async function shareImage(){
 }
 /* ---------- LIVE mit Partner: verschlüsselter Abgleich über Firebase Realtime Database ----------
    Der Server sieht nur verschlüsselte Daten. Schlüssel = Live-Code, den nur ihr kennt. */
-const LIVE_DB_DEFAULT = "";   // z. B. "https://peptide-guru-xxxxx-default-rtdb.europe-west1.firebasedatabase.app"
+const LIVE_DB_DEFAULT = "https://peptide-guru-default-rtdb.europe-west1.firebasedatabase.app";
 let LIVE_DB = LIVE_DB_DEFAULT;
 try { const o = localStorage.getItem("retatracker.livedb"); if (o) LIVE_DB = o.replace(/\/+$/,""); } catch(_){}
 const LS_LIVE = "retatracker.live.v1", LS_LTAG = "retatracker.livetags.v1";

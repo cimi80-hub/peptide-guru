@@ -1999,7 +1999,9 @@ function buildPayload(){
     if (f.goal && settings.goalWeight && s.goalPct!=null){ p.gp = Math.round(s.goalPct); p.gl = r1(Math.max(0, s.toGoal)); if (f.weight) p.g = r1(settings.goalWeight); }
     if (f.waist && s.waistChange!=null) p.wc = r1(s.waistChange);
   }
-  if (f.dose){ const ds = doseStats()[0]; if (ds){ p.pe = String(ds.name).slice(0,40); p.dm = r2(ds.last.doseMg); p.wk = r2(ds.week); p.iv = settings.intervalDays||7; } }
+  if (f.dose){ const all = doseStats(), ds = all[0]; if (ds){ p.pe = String(ds.name).slice(0,40); p.dm = r2(ds.last.doseMg); p.wk = r2(ds.week); p.iv = settings.intervalDays||7; p.dd = ds.last.date.slice(0,10);
+    p.ds = all.slice(0,3).map(d=>[String(d.name).slice(0,40), r2(d.last.doseMg), r2(d.total), d.n]); } }
+  if (f.weight && settings.heightCm && s.last) p.bmi = r1(s.last.weight/(settings.heightCm/100)**2);
   if (f.inj && inj.length){ p.ic = inj.length; p.iw = r1((Date.now()-new Date(inj[0].date).getTime())/DAY/7); }
   return p;
 }
@@ -2030,6 +2032,9 @@ function cleanFriend(o){
   const f = {v:1, id:safeId(o.id), n:String(o.n||"").slice(0,30), u:day(o.u), t0:day(o.t0)};
   for (const k of ["d","l","lp","pw","s","c","gp","g","gl","dm","wk","iv","ic","iw","wc","wr"]){ const x = typeof o[k]==="number" && isFinite(o[k]) ? o[k] : null; if (x!=null) f[k]=x; }
   if (o.pe) f.pe = String(o.pe).slice(0,40);
+  if (typeof o.bmi==="number" && isFinite(o.bmi)) f.bmi = o.bmi;
+  f.dd = day(o.dd);
+  if (Array.isArray(o.ds)) f.ds = o.ds.slice(0,3).filter(d=>Array.isArray(d)&&d.length>=4).map(d=>[String(d[0]).slice(0,40), +d[1]||0, +d[2]||0, +d[3]||0]);
   if (Array.isArray(o.w)) f.w = o.w.slice(0,60).filter(p=>Array.isArray(p) && isFinite(p[0]) && isFinite(p[1])).map(p=>[+p[0], +p[1]]);
   return f;
 }
@@ -2040,6 +2045,7 @@ function friendLines(f){
   if (f.c!=null) L.push(["Gewicht", `${f.s!=null ? fmt(f.s)+" → " : ""}${fmt(f.c)} kg`]);
   if (f.pw!=null) L.push(["Tempo", sign(f.pw,2)+" kg pro Woche"]);
   if (f.dm!=null) L.push(["Dosis", `${fmt(f.dm,2)} mg${f.pe?" "+f.pe:""}${f.iv?` alle ${f.iv} Tage`:""}`]);
+  if (f.ds) for (const d of f.ds) L.push([`${d[0]} gesamt`, `${fmt(d[2],2)} mg in ${d[3]} Injektion${d[3]===1?"":"en"}`]);
   if (f.wk!=null) L.push(["Ø pro 7 Tage", fmt(f.wk,2)+" mg"]);
   if (f.ic!=null) L.push(["Injektionen", `${f.ic}${f.iw!=null?` in ${fmt(f.iw,1)} Wochen`:""}`]);
   if (f.wc!=null) L.push(["Taille", sign(f.wc)+" cm seit Start"]);
@@ -2059,12 +2065,33 @@ function friendHtml(f){
       <div class="sub num">${f.d!=null?`in ${f.d} Tagen (${weeksTxt(f.d)} Wochen)`:""}${f.lp!=null?` · ${f.l>=0?"−":"+"}${fmt(Math.abs(f.lp))} %`:""}</div>
     </div>` : "";
   const goal = f.gp!=null ? `<div class="bar"><i style="width:${Math.max(0,Math.min(100,f.gp))}%"></i></div>` : "";
-  const lines = friendLines(f);
+  const lines = friendLines(f).filter(l=>!(l[0]==="Gewicht" && f.c!=null) && !(l[0]==="Dosis" && f.dm!=null));
+  const tiles = [];
+  if (f.c!=null) tiles.push(`<div class="tile"><span class="k">Wiegt jetzt</span><span class="v">${fmt(f.c)} kg</span><span class="d">${f.s!=null?`Start ${fmt(f.s)} kg`:""}${f.bmi!=null?`${f.s!=null?" · ":""}BMI ${fmt(f.bmi)}`:""}</span></div>`);
+  if (f.dm!=null) tiles.push(`<div class="tile"><span class="k">Aktuelle Dosis</span><span class="v">${fmt(f.dm,2)} mg</span><span class="d">${esc(f.pe||"")}${f.dd?` · zuletzt ${esc(fmtDateShort(f.dd))}`:""}</span></div>`);
   return `${hero}
+    ${tiles.length ? `<div class="grid2">${tiles.join("")}</div>` : ""}
+    ${successHtml(f)}
     ${lines.length ? `<div>${lines.map(([k,v])=>`<div class="kv"><span>${esc(k)}</span><span>${esc(v)}</span></div>`).join("")}</div>` : ""}
     ${goal}
     ${pts ? `<div class="chart">${lineChart(pts, {unit: f.wr ? "kg seit Start" : "kg", h:150})}</div>` : ""}
     ${!hero && !lines.length && !pts ? `<div class="empty">Noch keine Werte zum Zeigen.</div>` : ""}`;
+}
+/* Erfolge: erreichte Meilensteine leuchten, der nächste ist schon zu sehen */
+function successHtml(f){
+  const b = [];
+  if (f.l!=null){
+    const steps = [1,2,3,5,7.5,10,15,20,25,30,40,50];
+    const next = steps.findIndex(k=>f.l<k);
+    steps.forEach((k,i)=>{ if (f.l>=k || i===next) b.push(`<span class="badge ${f.l>=k?"":"off"}">${f.l>=k?"🏆 ":""}−${fmt(k, k%1?1:0)} kg</span>`); });
+  }
+  if (f.lp!=null) for (const k of [5,10,15,20,25]) if (f.lp>=k || f.lp>=k-5) b.push(`<span class="badge ${f.lp>=k?"":"off"}">${f.lp>=k?"⭐ ":""}−${k} %</span>`);
+  if (f.bmi!=null) for (const k of [35,30,25]) if (f.bmi<k+5) b.push(`<span class="badge ${f.bmi<k?"":"off"}">${f.bmi<k?"✓ ":""}BMI unter ${k}</span>`);
+  if (f.gp!=null && f.gp>=100) b.push(`<span class="badge">🎯 Ziel erreicht</span>`);
+  else if (f.gp!=null) for (const k of [25,50,75]) if (f.gp>=k) b.push(`<span class="badge">🎯 ${k} % vom Ziel</span>`);
+  if (f.ic!=null) for (const k of [4,10,25,50]) if (f.ic>=k) b.push(`<span class="badge">💉 ${k} Injektionen</span>`);
+  if (!b.length) return "";
+  return `<div class="stack" style="gap:6px"><span class="sub" style="text-transform:uppercase;letter-spacing:.08em;font-weight:700;font-size:12px">Erfolge</span><div class="badges">${b.join("")}</div></div>`;
 }
 function shareSummary(p){
   const who = p.n ? p.n : "Mein";
@@ -2297,7 +2324,7 @@ async function livePush(){
     const cfg = shareCfg();
     const body = await liveEncrypt({v:1, id:cfg.shareId, n:cfg.shareName||"", f:cfg.shareFields,
       s:{goalWeight:settings.goalWeight, heightCm:settings.heightCm, intervalDays:settings.intervalDays},
-      e:entries.map(cleanBody)});
+      lw: settings.liveWeight!==false, e:entries.map(cleanBody)});
     const r = await fetch(liveUrl("/"+cfg.shareId), {method:"PUT", body:JSON.stringify(body)});
     if (!r.ok) throw new Error("HTTP "+r.status);
     liveState = "verbunden";
@@ -2314,7 +2341,7 @@ async function liveFetch(){
       if (mid===me || !rec || !rec.ct) continue;
       try {
         const m = await liveDecrypt(rec);
-        next[safeId(mid)] = {id:safeId(mid), n:String(m.n||"").slice(0,30), t:+rec.t||Date.now(), f:(m.f&&typeof m.f==="object")?m.f:{},
+        next[safeId(mid)] = {id:safeId(mid), lw:m.lw!==false, n:String(m.n||"").slice(0,30), t:+rec.t||Date.now(), f:(m.f&&typeof m.f==="object")?m.f:{},
           s:(m.s&&typeof m.s==="object")?m.s:{}, e:Array.isArray(m.e)?m.e.slice(0,5000).filter(x=>x&&typeof x==="object").map(normalize):[]};
       } catch(_){ /* falscher Schlüssel / kaputt */ }
     }
@@ -2354,14 +2381,14 @@ function livePayload(m){
   swapping = true;
   try {
     entries = m.e;
-    settings = Object.assign({}, DEFAULT_SETTINGS, m.s, {shareId:m.id, shareName:m.n, shareFields:Object.assign({kg:true,chart:true,dose:true,inj:true,goal:true}, m.f)});
+    settings = Object.assign({}, DEFAULT_SETTINGS, m.s, {shareId:m.id, shareName:m.n, shareFields:Object.assign({kg:true,chart:true,dose:true,inj:true,goal:true}, m.f, {weight:m.lw!==false})});
     const p = buildPayload(); p.u = new Date(m.t).toISOString().slice(0,10); return p;
   } finally { entries = oe; settings = os; swapping = false; }
 }
 function liveAgo(t){ const m = Math.round((Date.now()-t)/60000); return m<1 ? "gerade eben" : m<60 ? `vor ${m} Min.` : new Date(t).toLocaleDateString("de-DE")===new Date().toLocaleDateString("de-DE") ? `heute ${fmtTime(t)}` : `${fmtDate(t)} ${fmtTime(t)}`; }
 function liveList(){ return Object.values(liveMembers).sort((a,b)=>b.t-a.t); }
 function liveRowsHtml(){
-  return liveList().map(m=>{ const p = livePayload(m); return `<a class="kv" href="#lv:${encodeURIComponent(m.id)}" style="text-decoration:none;color:inherit"><span>${(liveTags[m.id]||"Partner")==="Partner"?"❤️":"👋"} <b>${esc(m.n||"Ohne Namen")}</b> <span class="pill" style="color:var(--good)">🟢 Live</span><br><span class="sub">aktualisiert ${esc(liveAgo(m.t))}</span></span><span>${p.l!=null?`${p.l>=0?"−":"+"}${fmt(Math.abs(p.l))} kg`:""} ›</span></a>`; }).join("");
+  return liveList().map(m=>{ const p = livePayload(m); return `<a class="kv" href="#lv:${encodeURIComponent(m.id)}" style="text-decoration:none;color:inherit"><span>${(liveTags[m.id]||"Partner")==="Partner"?"❤️":"👋"} <b>${esc(m.n||"Ohne Namen")}</b> <span class="pill" style="color:var(--good)">🟢 Live</span><br><span class="sub">aktualisiert ${esc(liveAgo(m.t))}</span></span><span style="text-align:right">${p.c!=null?`<b>${fmt(p.c)} kg</b><br>`:""}${p.l!=null?`<span class="sub" style="color:var(--good)">${p.l>=0?"−":"+"}${fmt(Math.abs(p.l))} kg</span>`:""} ›</span></a>`; }).join("");
 }
 function liveCardHtml(){
   if (!LIVE_DB) return `<div class="card stack"><h2>🟢 Live mit Partner</h2><p class="sub" style="margin:0">Live-Abgleich ist vorbereitet, aber der Online-Speicher ist noch nicht eingerichtet.</p></div>`;
@@ -2377,7 +2404,8 @@ function liveCardHtml(){
     ${n ? `<div>${liveRowsHtml()}</div>` : `<p class="sub" style="margin:0;font-size:15px">Noch niemand verbunden. Schick deinem Partner den Live-Link.</p>`}
     <button class="wa-btn" id="lvWa" style="justify-content:center">Partner per WhatsApp einladen</button>
     <div class="row"><button class="btn grow" id="lvCopy">Live-Link kopieren</button><button class="btn danger grow" id="lvLeave">Live beenden</button></div>
-    <p class="sub" style="margin:0">Was die anderen sehen, stellst du unten bei „Was wird geteilt?“ ein. Jeder in der Gruppe sieht alle anderen.</p>
+    <div class="chips"><button type="button" id="lvW" aria-pressed="${settings.liveWeight!==false}">⚖️ Mein aktuelles Gewicht live zeigen</button></div>
+    <p class="sub" style="margin:0">Jeder in der Gruppe sieht alle anderen – mit Gewicht, Dosis und Erfolgen. Weitere Schalter unten bei „Was wird geteilt?“.</p>
   </div>`;
 }
 function bindLiveCard(){
@@ -2388,6 +2416,7 @@ function bindLiveCard(){
   const inviteText = () => `${settings.shareName?settings.shareName+" lädt":"Ich lade"} dich ein, unseren Fortschritt im Peptide Guru Tracker live zu teilen 💪\n\n${liveLink()}\n\nLink öffnen und auf „Live verbinden“ tippen. Nutzt du die App vom Home-Bildschirm: Link kopieren und in der App unter Teilen → „Ich habe einen Live-Link“ einfügen.`;
   on("#lvWa", ()=>{ location.href = "https://wa.me/?text=" + encodeURIComponent(inviteText()); });
   on("#lvCopy", ()=> copyText(inviteText()));
+  on("#lvW", ()=>{ settings.liveWeight = settings.liveWeight===false; saveSettings(); render(); });
   on("#lvLeave", ()=> confirmDlg("Live beenden?", "Du verlässt die Live-Gruppe. Deine Einträge bleiben auf deinem Handy.", "Beenden", async()=>{ await liveLeave(); render(); }));
 }
 function viewLiveJoin(v, code){
@@ -2407,7 +2436,7 @@ function viewLive(v, id){
   if (!m){ v.innerHTML = `<div class="card stack"><div class="empty">Nicht gefunden.</div><a class="btn" href="#share" style="text-align:center;text-decoration:none">Zurück</a></div>`; return; }
   const p = livePayload(m), tag = liveTags[id] || "Partner", s = stats();
   const mine = (s.first && s.last) ? s.first.weight - s.last.weight : null;
-  const showW = !!(m.f && m.f.weight), showWa = !!(m.f && m.f.waist), showDose = !(m.f && m.f.dose===false);
+  const showW = m.lw!==false, showWa = !!(m.f && m.f.waist), showDose = !(m.f && m.f.dose===false);
   const rows = m.e.slice().sort((a,b)=>a.date<b.date?1:-1).slice(0,15).map(e=>{
     const parts = [];
     if (e.type==="injection" && showDose) parts.push(`💉 ${fmt(e.doseMg,2)} mg ${esc(e.peptide)}`);

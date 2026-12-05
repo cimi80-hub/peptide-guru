@@ -355,6 +355,8 @@ function lsLoad(){
   try { const s = JSON.parse(localStorage.getItem(LS_S)||"null"); if (s) settings = Object.assign({}, DEFAULT_SETTINGS, s); } catch(_){}
 }
 function lsSave(){
+  if (swapping) return;
+  liveSchedule();
   try { localStorage.setItem(LS_E, JSON.stringify(entries)); localStorage.setItem(LS_S, JSON.stringify(settings)); } catch(_){}
 }
 async function saveEntry(e){
@@ -409,6 +411,7 @@ async function deleteEntry(id){
 }
 let settingsTimer=null;
 function saveSettings(){
+  if (swapping) return;
   if (mode==="db"){
     clearTimeout(settingsTimer);
     settingsTimer = setTimeout(async ()=>{ try { await settingsDoc.set(JSON.parse(JSON.stringify(settings))); } catch(err){ handleWriteError(err); } }, 500);
@@ -514,6 +517,7 @@ async function connect(){
   try { if (navigator.storage && navigator.storage.persist) await navigator.storage.persist(); } catch(_){}
   setSync("Auf diesem Gerät gespeichert");
   render();
+  liveStart();
   if ("serviceWorker" in navigator && location.protocol.startsWith("http")) navigator.serviceWorker.register("sw.js").catch(()=>{});
 }
 
@@ -530,9 +534,11 @@ function render(){
   const t = valid.includes(tab) ? tab : "home";
   document.querySelectorAll("nav.tabs a").forEach(a=>a.setAttribute("aria-current", a.dataset.tab===t ? "page":"false"));
   const v = $("#view");
-  if (tab.startsWith("friend=") || tab.startsWith("fr:") || tab==="share"){
+  if (tab.startsWith("friend=") || tab.startsWith("fr:") || tab.startsWith("lv:") || tab.startsWith("live=") || tab==="share"){
     document.querySelectorAll("nav.tabs a").forEach(a=>a.setAttribute("aria-current","false"));
     if (tab==="share"){ if (typing() && v.dataset.view==="share") return; v.dataset.view="share"; viewShare(v); }
+    else if (tab.startsWith("lv:")){ v.dataset.view="lv"; viewLive(v, decodeURIComponent(tab.slice(3))); }
+    else if (tab.startsWith("live=")){ if (v.dataset.view==="livejoin") return; v.dataset.view="livejoin"; viewLiveJoin(v, tab.slice(5)); }
     else if (tab.startsWith("fr:")){ v.dataset.view="fr"; viewFriend(v, decodeURIComponent(tab.slice(3))); }
     else { if (v.dataset.view==="friendlink") return; v.dataset.view="friendlink"; viewFriendLink(v, tab.slice(7)); }
     return;
@@ -2074,8 +2080,9 @@ function shareHomeCard(s){
   const list = Object.values(friends).sort((a,b)=>(b.saved||"")<(a.saved||"")?-1:1);
   return `<div class="card stack" style="gap:10px">
     <div class="row" style="justify-content:space-between"><h2>Freunde & Partner</h2><a href="#share" class="sub">Teilen</a></div>
+    ${liveList().length ? `<div>${liveRowsHtml()}</div>` : ""}
     ${list.length ? `<div>${list.slice(0,4).map(x=>`<a class="kv" href="#fr:${encodeURIComponent(x.data.id)}" style="text-decoration:none;color:inherit"><span>${x.tag==="Partner"?"❤️":"👋"} ${esc(x.data.n||"Ohne Namen")}</span><span>${x.data.l!=null?`${x.data.l>=0?"−":"+"}${fmt(Math.abs(x.data.l))} kg`:"ansehen"} ›</span></a>`).join("")}</div>`
-      : `<p class="sub" style="margin:0;font-size:15px">Teile deinen Fortschritt mit deinem Partner oder Freunden – du bestimmst, was sie sehen.</p>`}
+      : liveList().length ? "" : `<p class="sub" style="margin:0;font-size:15px">Teile deinen Fortschritt mit deinem Partner oder Freunden – du bestimmst, was sie sehen.</p>`}
     <a class="btn primary" href="#share" style="text-align:center;text-decoration:none">Fortschritt teilen</a>
   </div>`;
 }
@@ -2083,6 +2090,7 @@ function viewShare(v){
   const cfg = shareCfg(), f = cfg.shareFields;
   const list = Object.values(friends).sort((a,b)=>(b.saved||"")<(a.saved||"")?-1:1);
   v.innerHTML = `<div class="stack">
+    ${liveCardHtml()}
     <div class="card stack">
       <h2>Mit Freunden & Partner teilen</h2>
       <p class="sub" style="margin:0;font-size:15px">Du wählst, was die anderen sehen. Es gibt keinen Server und kein Konto: deine Zahlen stecken im Link selbst. Wenn sich etwas ändert, schickst du einfach einen neuen Link.</p>
@@ -2122,6 +2130,7 @@ function viewShare(v){
   $("#shCopy").onclick = async ()=> copyText(await shareText());
   $("#shImg").onclick = shareImage;
   $("#shPaste").onclick = openPasteFriend;
+  bindLiveCard();
 }
 async function copyText(t){
   try { await navigator.clipboard.writeText(t); toast("Kopiert ✓"); }
@@ -2251,6 +2260,185 @@ async function shareImage(){
   const a=document.createElement("a"); a.href=URL.createObjectURL(blob); a.download=file.name; document.body.appendChild(a); a.click(); setTimeout(()=>{ URL.revokeObjectURL(a.href); a.remove(); },1000);
   toast("Bild gespeichert");
 }
+/* ---------- LIVE mit Partner: verschlüsselter Abgleich über Firebase Realtime Database ----------
+   Der Server sieht nur verschlüsselte Daten. Schlüssel = Live-Code, den nur ihr kennt. */
+const LIVE_DB_DEFAULT = "https://peptide-guru-default-rtdb.europe-west1.firebasedatabase.app";
+let LIVE_DB = LIVE_DB_DEFAULT;
+try { const o = localStorage.getItem("retatracker.livedb"); if (o) LIVE_DB = o.replace(/\/+$/,""); } catch(_){}
+const LS_LIVE = "retatracker.live.v1", LS_LTAG = "retatracker.livetags.v1";
+let liveMembers = {}, liveTags = {}, liveCtx = null, liveES = null, livePushTimer = null, liveState = "aus", liveLast = 0;
+try { liveMembers = JSON.parse(localStorage.getItem(LS_LIVE)||"{}") || {}; } catch(_){}
+try { liveTags = JSON.parse(localStorage.getItem(LS_LTAG)||"{}") || {}; } catch(_){}
+let swapping = false;
+const hex = buf => [...new Uint8Array(buf)].map(b=>b.toString(16).padStart(2,"0")).join("");
+async function liveKeys(code){
+  const enc = s => new TextEncoder().encode(s);
+  const rid = hex(await crypto.subtle.digest("SHA-256", enc("room:"+code))).slice(0,32);
+  const key = await crypto.subtle.importKey("raw", await crypto.subtle.digest("SHA-256", enc("key:"+code)), "AES-GCM", false, ["encrypt","decrypt"]);
+  return {code, rid, key};
+}
+async function liveEncrypt(obj){
+  const iv = crypto.getRandomValues(new Uint8Array(12));
+  const ct = await crypto.subtle.encrypt({name:"AES-GCM", iv}, liveCtx.key, new TextEncoder().encode(JSON.stringify(obj)));
+  return {iv:b64u(iv), ct:b64u(new Uint8Array(ct)), t:Date.now()};
+}
+async function liveDecrypt(rec){
+  const pt = await crypto.subtle.decrypt({name:"AES-GCM", iv:unb64u(rec.iv)}, liveCtx.key, unb64u(rec.ct));
+  return JSON.parse(new TextDecoder().decode(pt));
+}
+const liveUrl = (sub="") => `${LIVE_DB}/rooms/${liveCtx.rid}${sub}.json`;
+function liveOn(){ return !!(LIVE_DB && settings.liveCode); }
+function liveSaveCache(){ try { localStorage.setItem(LS_LIVE, JSON.stringify(liveMembers)); localStorage.setItem(LS_LTAG, JSON.stringify(liveTags)); } catch(_){} }
+function liveSchedule(){ if (!liveOn() || swapping) return; clearTimeout(livePushTimer); livePushTimer = setTimeout(livePush, 1200); }
+async function livePush(){
+  if (!liveOn()) return;
+  try {
+    if (!liveCtx || liveCtx.code!==settings.liveCode) liveCtx = await liveKeys(settings.liveCode);
+    const cfg = shareCfg();
+    const body = await liveEncrypt({v:1, id:cfg.shareId, n:cfg.shareName||"", f:cfg.shareFields,
+      s:{goalWeight:settings.goalWeight, heightCm:settings.heightCm, intervalDays:settings.intervalDays},
+      e:entries.map(cleanBody)});
+    const r = await fetch(liveUrl("/"+cfg.shareId), {method:"PUT", body:JSON.stringify(body)});
+    if (!r.ok) throw new Error("HTTP "+r.status);
+    liveState = "verbunden";
+  } catch(err){ liveState = "Fehler beim Senden"; try{ console.error("live push", err); }catch(_){} }
+}
+async function liveFetch(){
+  if (!liveOn()) return;
+  try {
+    if (!liveCtx || liveCtx.code!==settings.liveCode) liveCtx = await liveKeys(settings.liveCode);
+    const r = await fetch(liveUrl()); if (!r.ok) throw new Error("HTTP "+r.status);
+    const room = await r.json() || {};
+    const me = shareCfg().shareId, next = {};
+    for (const [mid, rec] of Object.entries(room)){
+      if (mid===me || !rec || !rec.ct) continue;
+      try {
+        const m = await liveDecrypt(rec);
+        next[safeId(mid)] = {id:safeId(mid), n:String(m.n||"").slice(0,30), t:+rec.t||Date.now(), f:(m.f&&typeof m.f==="object")?m.f:{},
+          s:(m.s&&typeof m.s==="object")?m.s:{}, e:Array.isArray(m.e)?m.e.slice(0,5000).filter(x=>x&&typeof x==="object").map(normalize):[]};
+      } catch(_){ /* falscher Schlüssel / kaputt */ }
+    }
+    liveMembers = next; liveLast = Date.now(); liveState = "verbunden"; liveSaveCache();
+    const t = (location.hash||"").slice(1);
+    if (t==="share" || t==="home" || t==="" || t.startsWith("lv:")) dataChanged();
+  } catch(err){ liveState = "offline"; }
+}
+async function liveStart(){
+  if (liveES){ try{ liveES.close(); }catch(_){} liveES = null; }
+  if (!liveOn()) { liveState = LIVE_DB ? "aus" : "nicht eingerichtet"; return; }
+  liveCtx = await liveKeys(settings.liveCode);
+  await livePush(); await liveFetch();
+  try {
+    liveES = new EventSource(liveUrl());
+    let tm = null; const kick = ()=>{ clearTimeout(tm); tm = setTimeout(liveFetch, 300); };
+    liveES.addEventListener("put", kick); liveES.addEventListener("patch", kick);
+    liveES.onerror = ()=>{ liveState = "verbinde neu …"; };
+  } catch(_){}
+}
+document.addEventListener("visibilitychange", ()=>{ if (document.visibilityState==="visible" && liveOn()) liveFetch(); });
+setInterval(()=>{ if (liveOn() && document.visibilityState==="visible") liveFetch(); }, 60000);
+function newLiveCode(){ return b64u(crypto.getRandomValues(new Uint8Array(16))); }
+async function liveJoin(code){
+  settings.liveCode = code; saveSettings(); liveMembers = {}; liveSaveCache();
+  await liveStart(); toast("Live verbunden 🟢");
+}
+async function liveLeave(){
+  try { if (liveCtx) await fetch(liveUrl("/"+shareCfg().shareId), {method:"DELETE"}); } catch(_){}
+  if (liveES){ try{ liveES.close(); }catch(_){} liveES=null; }
+  delete settings.liveCode; saveSettings(); liveMembers = {}; liveCtx = null; liveState = "aus"; liveSaveCache();
+}
+const liveLink = () => APP_URL + "#live=" + settings.liveCode;
+/* Werte eines Live-Mitglieds wie einen geteilten Link aufbereiten */
+function livePayload(m){
+  const oe = entries, os = settings;
+  swapping = true;
+  try {
+    entries = m.e;
+    settings = Object.assign({}, DEFAULT_SETTINGS, m.s, {shareId:m.id, shareName:m.n, shareFields:Object.assign({kg:true,chart:true,dose:true,inj:true,goal:true}, m.f)});
+    const p = buildPayload(); p.u = new Date(m.t).toISOString().slice(0,10); return p;
+  } finally { entries = oe; settings = os; swapping = false; }
+}
+function liveAgo(t){ const m = Math.round((Date.now()-t)/60000); return m<1 ? "gerade eben" : m<60 ? `vor ${m} Min.` : new Date(t).toLocaleDateString("de-DE")===new Date().toLocaleDateString("de-DE") ? `heute ${fmtTime(t)}` : `${fmtDate(t)} ${fmtTime(t)}`; }
+function liveList(){ return Object.values(liveMembers).sort((a,b)=>b.t-a.t); }
+function liveRowsHtml(){
+  return liveList().map(m=>{ const p = livePayload(m); return `<a class="kv" href="#lv:${encodeURIComponent(m.id)}" style="text-decoration:none;color:inherit"><span>${(liveTags[m.id]||"Partner")==="Partner"?"❤️":"👋"} <b>${esc(m.n||"Ohne Namen")}</b> <span class="pill" style="color:var(--good)">🟢 Live</span><br><span class="sub">aktualisiert ${esc(liveAgo(m.t))}</span></span><span>${p.l!=null?`${p.l>=0?"−":"+"}${fmt(Math.abs(p.l))} kg`:""} ›</span></a>`; }).join("");
+}
+function liveCardHtml(){
+  if (!LIVE_DB) return `<div class="card stack"><h2>🟢 Live mit Partner</h2><p class="sub" style="margin:0">Live-Abgleich ist vorbereitet, aber der Online-Speicher ist noch nicht eingerichtet.</p></div>`;
+  if (!settings.liveCode) return `<div class="card stack" style="box-shadow:var(--glow)">
+    <h2>🟢 Live mit Partner</h2>
+    <p class="sub" style="margin:0;font-size:15px">Ihr seht gegenseitig jeden neuen Eintrag sofort. Verschlüsselt – nur wer euren Live-Code hat, kann mitlesen.</p>
+    <button class="btn primary" id="lvNew">Live-Verbindung starten</button>
+    <button class="btn" id="lvEnter">Ich habe einen Live-Link</button>
+  </div>`;
+  const n = liveList().length;
+  return `<div class="card stack" style="box-shadow:var(--glow)">
+    <div class="row" style="justify-content:space-between"><h2>🟢 Live</h2><span class="pill" style="color:${liveState==="verbunden"?"var(--good)":"var(--warn)"}">${esc(liveState)}</span></div>
+    ${n ? `<div>${liveRowsHtml()}</div>` : `<p class="sub" style="margin:0;font-size:15px">Noch niemand verbunden. Schick deinem Partner den Live-Link.</p>`}
+    <button class="wa-btn" id="lvWa" style="justify-content:center">Partner per WhatsApp einladen</button>
+    <div class="row"><button class="btn grow" id="lvCopy">Live-Link kopieren</button><button class="btn danger grow" id="lvLeave">Live beenden</button></div>
+    <p class="sub" style="margin:0">Was die anderen sehen, stellst du unten bei „Was wird geteilt?“ ein. Jeder in der Gruppe sieht alle anderen.</p>
+  </div>`;
+}
+function bindLiveCard(){
+  const on = (id, fn) => { const el = $(id); if (el) el.onclick = fn; };
+  on("#lvNew", async()=>{ await liveJoin(newLiveCode()); render(); });
+  on("#lvEnter", ()=> openDlg("Live-Link einfügen", `<div class="stack"><textarea id="lvText" placeholder="https://…#live=…"></textarea><div id="lvMsg" class="sub"></div></div>`,
+    [{label:"Abbrechen", onclick:closeDlg},{label:"Verbinden", cls:"primary", onclick:async()=>{ const m = String($("#lvText").value).match(/(?:live=)?([A-Za-z0-9_\-]{20,})/); if(!m){ $("#lvMsg").textContent="Kein gültiger Live-Link."; return; } closeDlg(); await liveJoin(m[1]); render(); }}]));
+  const inviteText = () => `${settings.shareName?settings.shareName+" lädt":"Ich lade"} dich ein, unseren Fortschritt im Peptide Guru Tracker live zu teilen 💪\n\n${liveLink()}\n\nLink öffnen und auf „Live verbinden“ tippen. Nutzt du die App vom Home-Bildschirm: Link kopieren und in der App unter Teilen → „Ich habe einen Live-Link“ einfügen.`;
+  on("#lvWa", ()=>{ location.href = "https://wa.me/?text=" + encodeURIComponent(inviteText()); });
+  on("#lvCopy", ()=> copyText(inviteText()));
+  on("#lvLeave", ()=> confirmDlg("Live beenden?", "Du verlässt die Live-Gruppe. Deine Einträge bleiben auf deinem Handy.", "Beenden", async()=>{ await liveLeave(); render(); }));
+}
+function viewLiveJoin(v, code){
+  if (!/^[A-Za-z0-9_\-]{20,}$/.test(code)){ v.innerHTML = `<div class="card"><div class="empty">Ungültiger Live-Link.</div></div>`; return; }
+  if (settings.liveCode===code){ location.hash = "#share"; return; }
+  v.innerHTML = `<div class="card stack" style="box-shadow:var(--glow)">
+    <h2>🟢 Live verbinden</h2>
+    <p class="sub" style="margin:0;font-size:15px">Danach seht ihr gegenseitig eure Einträge, sobald jemand etwas einträgt. ${settings.liveCode?"Deine bisherige Live-Verbindung wird ersetzt.":""}</p>
+    <label class="f" for="ljName">Dein Name<input type="text" id="ljName" maxlength="30" value="${esc(settings.shareName||"")}" placeholder="z. B. Schatz"></label>
+    ${LIVE_DB ? `<button class="btn primary" id="ljGo">Live verbinden</button>` : `<div class="empty">Online-Speicher noch nicht eingerichtet.</div>`}
+  </div>`;
+  const b = $("#ljGo");
+  if (b) b.onclick = async()=>{ b.disabled = true; settings.shareName = $("#ljName").value.trim().slice(0,30); saveSettings(); await liveJoin(code); location.hash = "#share"; };
+}
+function viewLive(v, id){
+  const m = liveMembers[id];
+  if (!m){ v.innerHTML = `<div class="card stack"><div class="empty">Nicht gefunden.</div><a class="btn" href="#share" style="text-align:center;text-decoration:none">Zurück</a></div>`; return; }
+  const p = livePayload(m), tag = liveTags[id] || "Partner", s = stats();
+  const mine = (s.first && s.last) ? s.first.weight - s.last.weight : null;
+  const showW = !!(m.f && m.f.weight), showWa = !!(m.f && m.f.waist), showDose = !(m.f && m.f.dose===false);
+  const rows = m.e.slice().sort((a,b)=>a.date<b.date?1:-1).slice(0,15).map(e=>{
+    const parts = [];
+    if (e.type==="injection" && showDose) parts.push(`💉 ${fmt(e.doseMg,2)} mg ${esc(e.peptide)}`);
+    else if (e.type==="injection") parts.push("💉 Injektion");
+    if (e.weight!=null && showW) parts.push(`⚖️ ${fmt(e.weight)} kg`);
+    if (e.waistCircumference!=null && showWa) parts.push(`📏 ${fmt(e.waistCircumference)} cm`);
+    if (e.sideEffects && e.sideEffects.length) parts.push(esc(e.sideEffects.slice(0,3).join(", ")));
+    if (!parts.length) parts.push(e.weight!=null ? "⚖️ Gewicht gemessen" : "Eintrag");
+    return `<div class="kv"><span>${esc(fmtDate(e.date))}<br><span class="sub">${esc(fmtTime(e.date))}</span></span><span style="text-align:right">${parts.join("<br>")}</span></div>`;
+  }).join("");
+  let together = "";
+  if (p.l!=null && mine!=null){ const sum = p.l + mine; together = `<div class="card stack" style="gap:8px">
+      <h2>${tag==="Partner"?"Ihr zusammen":"Im Vergleich"}</h2>
+      ${tag==="Partner"?`<div class="bigdelta num" style="font-size:44px">${sum>=0?"−":"+"}${fmt(Math.abs(sum))}<span style="font-size:22px"> kg</span></div>`:""}
+      <div class="kv"><span>Du</span><span>${mine>=0?"−":"+"}${fmt(Math.abs(mine))} kg</span></div>
+      <div class="kv"><span>${esc(m.n||"Partner")}</span><span>${p.l>=0?"−":"+"}${fmt(Math.abs(p.l))} kg</span></div></div>`; }
+  v.innerHTML = `<div class="stack">
+    <div class="card stack" style="gap:12px;box-shadow:var(--glow)">
+      <div class="row" style="justify-content:space-between;align-items:baseline"><h2>${tag==="Partner"?"❤️":"👋"} ${esc(m.n||"Ohne Namen")}</h2><span class="pill" style="color:var(--good)">🟢 ${esc(liveAgo(m.t))}</span></div>
+      ${friendHtml(p)}
+    </div>
+    ${together}
+    <div class="card"><h2 style="margin-bottom:6px">Letzte Einträge</h2>${rows || '<div class="empty">Noch keine Einträge.</div>'}</div>
+    <div class="card stack">
+      <div class="seg" id="lvTag"><button type="button" data-t="Partner" aria-pressed="${tag==="Partner"}">❤️ Partner</button><button type="button" data-t="Freund" aria-pressed="${tag!=="Partner"}">👋 Freund</button></div>
+      <a class="btn" href="#share" style="text-align:center;text-decoration:none">Zurück</a>
+    </div>
+  </div>`;
+  $("#lvTag").onclick = e=>{ const b=e.target.closest("button[data-t]"); if(!b) return; liveTags[id]=b.dataset.t; liveSaveCache(); v.dataset.view=""; render(); };
+}
+
 connect();
 })();
 </script>

@@ -172,7 +172,10 @@ details summary{cursor:pointer;font-weight:600;min-height:32px}
         <div class="sub" id="syncState">Verbinde …</div>
       </div>
     </div>
+    <div style="display:flex;gap:8px;flex:none">
+    <a class="btn ghost" href="#share" aria-label="Mit Freunden und Partner teilen" style="width:44px;padding:0;display:grid;place-items:center;color:inherit"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="9" cy="8" r="3.2"/><path d="M3 20c.6-3.4 3-5.4 6-5.4s5.4 2 6 5.4"/><circle cx="17" cy="9" r="2.4"/><path d="M16.5 14.2c2.4.2 4 1.9 4.5 4.6"/></svg></a>
     <button class="btn ghost" id="themeBtn" aria-label="Hell/Dunkel umschalten" style="width:44px;padding:0;display:grid;place-items:center"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8z"/></svg></button>
+    </div>
   </header>
   <div id="banner"></div>
   <main id="view"></main>
@@ -181,7 +184,7 @@ details summary{cursor:pointer;font-weight:600;min-height:32px}
       <svg viewBox="0 0 32 32" width="22" height="22" aria-hidden="true"><path fill="currentColor" d="M16 3C8.8 3 3 8.7 3 15.8c0 2.5.7 4.9 2 7L3 29l6.4-2c2 1.1 4.3 1.7 6.6 1.7 7.2 0 13-5.7 13-12.8S23.2 3 16 3zm0 23.4c-2.1 0-4.1-.6-5.8-1.6l-.4-.2-3.8 1.2 1.2-3.7-.3-.4c-1.2-1.8-1.8-3.8-1.8-5.9C5.1 10 10 5.2 16 5.2S26.9 10 26.9 15.8 22 26.4 16 26.4zm6-7.9c-.3-.2-1.9-.9-2.2-1s-.5-.2-.7.2-.8 1-1 1.2-.4.2-.7.1c-.3-.2-1.4-.5-2.6-1.6-1-.8-1.6-1.9-1.8-2.2-.2-.3 0-.5.1-.7l.5-.6c.2-.2.2-.4.3-.6.1-.2 0-.4 0-.6l-1-2.3c-.3-.6-.5-.5-.7-.5h-.6c-.2 0-.6.1-.9.4-.3.3-1.2 1.1-1.2 2.7s1.2 3.1 1.4 3.4c.2.2 2.3 3.5 5.6 4.9.8.3 1.4.5 1.9.7.8.2 1.5.2 2.1.1.6-.1 1.9-.8 2.2-1.5.3-.7.3-1.4.2-1.5-.1-.2-.3-.3-.6-.4z"/></svg>
       App per WhatsApp teilen
     </button>
-    <div class="credit-line">Entwickelt von <b>Cem Inönlü</b></div>
+    <div class="credit-line">Entwickelt von <b>Dr. Muskel Coach</b></div>
   </footer>
 </div>
 
@@ -527,6 +530,13 @@ function render(){
   const t = valid.includes(tab) ? tab : "home";
   document.querySelectorAll("nav.tabs a").forEach(a=>a.setAttribute("aria-current", a.dataset.tab===t ? "page":"false"));
   const v = $("#view");
+  if (tab.startsWith("friend=") || tab.startsWith("fr:") || tab==="share"){
+    document.querySelectorAll("nav.tabs a").forEach(a=>a.setAttribute("aria-current","false"));
+    if (tab==="share"){ if (typing() && v.dataset.view==="share") return; v.dataset.view="share"; viewShare(v); }
+    else if (tab.startsWith("fr:")){ v.dataset.view="fr"; viewFriend(v, decodeURIComponent(tab.slice(3))); }
+    else { if (v.dataset.view==="friendlink") return; v.dataset.view="friendlink"; viewFriendLink(v, tab.slice(7)); }
+    return;
+  }
   // don't wipe a form the user is typing in when a snapshot arrives
   if (t==="log" && v.dataset.view==="log" && v.querySelector("form")) return;
   if (t==="ai" && v.dataset.view==="ai") return;
@@ -731,6 +741,7 @@ function viewHome(v){
       <div class="row" style="justify-content:space-between"><h2>Gewichtsverlauf</h2><a href="#charts" class="sub">Details</a></div>
       <div class="chart">${wl.length>1 ? lineChart(wl.map(e=>({t:e.date,y:e.weight})), {unit:"kg", h:150}) : '<div class="empty">Ab zwei Messungen erscheint hier die Kurve.</div>'}</div>
     </div>
+    ${shareHomeCard(s)}
     <div class="card stack">
       <div class="row" style="justify-content:space-between"><h2>Letzte Einträge</h2><a href="#history" class="sub">Alle</a></div>
       <div>${sorted().reverse().slice(0,3).map(entryRow).join("")}</div>
@@ -1942,10 +1953,304 @@ window.addEventListener("hashchange", ()=>{ if(location.hash!=="#log") editing=n
 /* ---------- Weiterempfehlen per WhatsApp ---------- */
 const APP_URL = "https://cimi80-hub.github.io/peptide-guru/";
 function shareWhatsApp(){
-  const text = "💪 Peptide Guru Tracker – mein Tagebuch für Peptide, Gewicht, Dosis und BMI, mit Studien-KI. Kostenlos und ohne Anmeldung:\n" + APP_URL + "\n\nAuf dem iPhone in Safari öffnen → Teilen → „Zum Home-Bildschirm“.\n\nEntwickelt von Cem Inönlü";
+  const text = "💪 Peptide Guru Tracker – mein Tagebuch für Peptide, Gewicht, Dosis und BMI, mit Studien-KI. Kostenlos und ohne Anmeldung:\n" + APP_URL + "\n\nAuf dem iPhone in Safari öffnen → Teilen → „Zum Home-Bildschirm“.\n\nEntwickelt von Dr. Muskel Coach";
   location.href = "https://wa.me/?text=" + encodeURIComponent(text);
 }
 document.getElementById("waShare").onclick = shareWhatsApp;
+
+/* ---------- Teilen mit Freunden & Partner (ohne Server: die Zahlen stecken im Link) ---------- */
+const LS_F = "retatracker.friends.v1";
+const SHARE_FIELDS = [
+  ["kg","Abnahme kg & %"],["chart","Gewichtsverlauf"],["dose","Peptid & Dosis"],["inj","Injektionen & Wochen"],
+  ["goal","Ziel-Fortschritt"],["weight","Echtes Gewicht"],["waist","Taillenumfang"]
+];
+let friends = {};
+try { friends = JSON.parse(localStorage.getItem(LS_F)||"{}") || {}; } catch(_){ friends = {}; }
+function friendsSave(){ try { localStorage.setItem(LS_F, JSON.stringify(friends)); } catch(_){} }
+const r1 = x => Math.round(x*10)/10, r2 = x => Math.round(x*100)/100;
+function shareCfg(){
+  let ch = false;
+  if (!settings.shareId){ settings.shareId = newId(); ch = true; }
+  if (!settings.shareFields){ settings.shareFields = {kg:true, chart:true, dose:true, inj:true, goal:true, weight:false, waist:false}; ch = true; }
+  if (ch) saveSettings();
+  return settings;
+}
+function buildPayload(){
+  const cfg = shareCfg(), f = cfg.shareFields, s = stats(), w = weights(), inj = injections();
+  const p = {v:1, id:cfg.shareId, n:String(cfg.shareName||"").slice(0,30), u:new Date().toISOString().slice(0,10)};
+  if (s.first && s.last){
+    p.t0 = s.first.date.slice(0,10);
+    p.d = Math.max(0, Math.round((new Date(s.last.date)-new Date(s.first.date))/DAY));
+    if (f.kg){ p.l = r1(s.first.weight - s.last.weight); p.lp = r1((s.first.weight - s.last.weight)/s.first.weight*100); if (s.perWeek!=null) p.pw = r2(s.perWeek); }
+    if (f.weight){ p.s = r1(s.first.weight); p.c = r1(s.last.weight); }
+    if (f.chart && w.length>1){
+      const base = new Date(w[0].date).getTime(), ref = f.weight ? 0 : w[0].weight;
+      let pts = w;
+      if (pts.length>40){ const st = (w.length-1)/39; pts = Array.from({length:40}, (_,i)=>w[Math.round(i*st)]); }
+      p.w = pts.map(e=>[Math.round((new Date(e.date).getTime()-base)/DAY), r1(e.weight-ref)]);
+      if (!f.weight) p.wr = 1;
+    }
+    if (f.goal && settings.goalWeight && s.goalPct!=null){ p.gp = Math.round(s.goalPct); p.gl = r1(Math.max(0, s.toGoal)); if (f.weight) p.g = r1(settings.goalWeight); }
+    if (f.waist && s.waistChange!=null) p.wc = r1(s.waistChange);
+  }
+  if (f.dose){ const ds = doseStats()[0]; if (ds){ p.pe = String(ds.name).slice(0,40); p.dm = r2(ds.last.doseMg); p.wk = r2(ds.week); p.iv = settings.intervalDays||7; } }
+  if (f.inj && inj.length){ p.ic = inj.length; p.iw = r1((Date.now()-new Date(inj[0].date).getTime())/DAY/7); }
+  return p;
+}
+const b64u = bytes => { let s=""; for (let i=0;i<bytes.length;i++) s+=String.fromCharCode(bytes[i]); return btoa(s).replace(/\+/g,"-").replace(/\//g,"_").replace(/=+$/,""); };
+const unb64u = str => { const s = atob(str.replace(/-/g,"+").replace(/_/g,"/")); return Uint8Array.from(s, c=>c.charCodeAt(0)); };
+async function encodeShare(obj){
+  const raw = new TextEncoder().encode(JSON.stringify(obj));
+  if (typeof CompressionStream==="function"){
+    try { const buf = await new Response(new Blob([raw]).stream().pipeThrough(new CompressionStream("deflate-raw"))).arrayBuffer(); return "z"+b64u(new Uint8Array(buf)); } catch(_){}
+  }
+  return "j"+b64u(raw);
+}
+async function decodeShare(code){
+  code = String(code||"").trim();
+  const m = code.match(/friend=([A-Za-z0-9_\-]+)/); if (m) code = m[1];
+  if (!/^[zj][A-Za-z0-9_\-]+$/.test(code)) throw new Error("Das ist kein Peptide-Guru-Link.");
+  const bytes = unb64u(code.slice(1));
+  let txt;
+  if (code[0]==="z"){
+    if (typeof DecompressionStream!=="function") throw new Error("Dein Browser ist zu alt für diesen Link. Bitte aktualisieren.");
+    txt = await new Response(new Blob([bytes]).stream().pipeThrough(new DecompressionStream("deflate-raw"))).text();
+  } else txt = new TextDecoder().decode(bytes);
+  return cleanFriend(JSON.parse(txt));
+}
+function cleanFriend(o){
+  if (!o || typeof o!=="object" || o.v!==1) throw new Error("Der Link ist beschädigt oder unvollständig.");
+  const day = x => /^\d{4}-\d{2}-\d{2}$/.test(x||"") ? x : "";
+  const f = {v:1, id:safeId(o.id), n:String(o.n||"").slice(0,30), u:day(o.u), t0:day(o.t0)};
+  for (const k of ["d","l","lp","pw","s","c","gp","g","gl","dm","wk","iv","ic","iw","wc","wr"]){ const x = typeof o[k]==="number" && isFinite(o[k]) ? o[k] : null; if (x!=null) f[k]=x; }
+  if (o.pe) f.pe = String(o.pe).slice(0,40);
+  if (Array.isArray(o.w)) f.w = o.w.slice(0,60).filter(p=>Array.isArray(p) && isFinite(p[0]) && isFinite(p[1])).map(p=>[+p[0], +p[1]]);
+  return f;
+}
+async function shareLink(p){ return APP_URL + "#friend=" + await encodeShare(p || buildPayload()); }
+const weeksTxt = d => fmt(d/7, 1);
+function friendLines(f){
+  const L = [];
+  if (f.c!=null) L.push(["Gewicht", `${f.s!=null ? fmt(f.s)+" → " : ""}${fmt(f.c)} kg`]);
+  if (f.pw!=null) L.push(["Tempo", sign(f.pw,2)+" kg pro Woche"]);
+  if (f.dm!=null) L.push(["Dosis", `${fmt(f.dm,2)} mg${f.pe?" "+f.pe:""}${f.iv?` alle ${f.iv} Tage`:""}`]);
+  if (f.wk!=null) L.push(["Ø pro 7 Tage", fmt(f.wk,2)+" mg"]);
+  if (f.ic!=null) L.push(["Injektionen", `${f.ic}${f.iw!=null?` in ${fmt(f.iw,1)} Wochen`:""}`]);
+  if (f.wc!=null) L.push(["Taille", sign(f.wc)+" cm seit Start"]);
+  if (f.gp!=null) L.push(["Ziel", `${f.gp} %${f.g!=null?` von ${fmt(f.g)} kg`:""}${f.gl!=null?` · noch ${fmt(f.gl)} kg`:""}`]);
+  return L;
+}
+function friendChartPts(f){
+  if (!f.w || f.w.length<2 || !f.t0) return null;
+  const b = new Date(f.t0+"T12:00:00").getTime();
+  return f.w.map(p=>({t:new Date(b+p[0]*DAY).toISOString(), y:p[1]}));
+}
+function friendHtml(f){
+  const pts = friendChartPts(f);
+  const hero = f.l!=null ? `<div>
+      <div class="sub" style="text-transform:uppercase;letter-spacing:.08em;font-weight:700;font-size:12px">Seit Start</div>
+      <div class="bigdelta num">${f.l>=0?"−":"+"}${fmt(Math.abs(f.l))}<span style="font-size:26px"> kg</span></div>
+      <div class="sub num">${f.d!=null?`in ${f.d} Tagen (${weeksTxt(f.d)} Wochen)`:""}${f.lp!=null?` · ${f.l>=0?"−":"+"}${fmt(Math.abs(f.lp))} %`:""}</div>
+    </div>` : "";
+  const goal = f.gp!=null ? `<div class="bar"><i style="width:${Math.max(0,Math.min(100,f.gp))}%"></i></div>` : "";
+  const lines = friendLines(f);
+  return `${hero}
+    ${lines.length ? `<div>${lines.map(([k,v])=>`<div class="kv"><span>${esc(k)}</span><span>${esc(v)}</span></div>`).join("")}</div>` : ""}
+    ${goal}
+    ${pts ? `<div class="chart">${lineChart(pts, {unit: f.wr ? "kg seit Start" : "kg", h:150})}</div>` : ""}
+    ${!hero && !lines.length && !pts ? `<div class="empty">Noch keine Werte zum Zeigen.</div>` : ""}`;
+}
+function shareSummary(p){
+  const who = p.n ? p.n : "Mein";
+  let t = p.n ? `${who}s Fortschritt im Peptide Guru Tracker` : "Mein Fortschritt im Peptide Guru Tracker";
+  if (p.l!=null) t += `: ${p.l>=0?"−":"+"}${fmt(Math.abs(p.l))} kg${p.d!=null?` in ${weeksTxt(p.d)} Wochen`:""} 💪`;
+  return t;
+}
+async function shareText(){
+  const p = buildPayload(), link = await shareLink(p);
+  return `${shareSummary(p)}\n\n${link}\n\nLink öffnen und auf „Speichern“ tippen – dann siehst du meinen Stand. Schicke ich dir später einen neuen Link, wird er aktualisiert.`;
+}
+function shareHomeCard(s){
+  const list = Object.values(friends).sort((a,b)=>(b.saved||"")<(a.saved||"")?-1:1);
+  return `<div class="card stack" style="gap:10px">
+    <div class="row" style="justify-content:space-between"><h2>Freunde & Partner</h2><a href="#share" class="sub">Teilen</a></div>
+    ${list.length ? `<div>${list.slice(0,4).map(x=>`<a class="kv" href="#fr:${encodeURIComponent(x.data.id)}" style="text-decoration:none;color:inherit"><span>${x.tag==="Partner"?"❤️":"👋"} ${esc(x.data.n||"Ohne Namen")}</span><span>${x.data.l!=null?`${x.data.l>=0?"−":"+"}${fmt(Math.abs(x.data.l))} kg`:"ansehen"} ›</span></a>`).join("")}</div>`
+      : `<p class="sub" style="margin:0;font-size:15px">Teile deinen Fortschritt mit deinem Partner oder Freunden – du bestimmst, was sie sehen.</p>`}
+    <a class="btn primary" href="#share" style="text-align:center;text-decoration:none">Fortschritt teilen</a>
+  </div>`;
+}
+function viewShare(v){
+  const cfg = shareCfg(), f = cfg.shareFields;
+  const list = Object.values(friends).sort((a,b)=>(b.saved||"")<(a.saved||"")?-1:1);
+  v.innerHTML = `<div class="stack">
+    <div class="card stack">
+      <h2>Mit Freunden & Partner teilen</h2>
+      <p class="sub" style="margin:0;font-size:15px">Du wählst, was die anderen sehen. Es gibt keinen Server und kein Konto: deine Zahlen stecken im Link selbst. Wenn sich etwas ändert, schickst du einfach einen neuen Link.</p>
+      <label class="f" for="shName">Dein Name (wie andere dich sehen)<input type="text" id="shName" maxlength="30" placeholder="z. B. Schatz, Max, Team Bauchweg" value="${esc(cfg.shareName||"")}"></label>
+      <div class="stack" style="gap:6px"><span class="sub" style="font-weight:600">Was wird geteilt?</span>
+        <div class="chips" id="shFields">${SHARE_FIELDS.map(([k,l])=>`<button type="button" data-k="${k}" aria-pressed="${!!f[k]}">${esc(l)}</button>`).join("")}</div>
+        <span class="sub" style="font-size:12px">Ohne „Echtes Gewicht“ sehen andere nur, wie viel du abgenommen hast – nicht, wie viel du wiegst.</span>
+      </div>
+    </div>
+    <div class="card stack" style="box-shadow:var(--glow)">
+      <div class="row" style="justify-content:space-between;align-items:baseline"><h2 id="shPrevName"></h2><span class="sub">Vorschau</span></div>
+      <div class="stack" id="shPrev" style="gap:12px"></div>
+    </div>
+    <div class="stack" style="gap:10px">
+      <button class="wa-btn" id="shWa" style="justify-content:center">Per WhatsApp schicken</button>
+      <div class="row"><button class="btn grow" id="shImg">Als Bild teilen</button><button class="btn grow" id="shMore">Link teilen …</button></div>
+      <button class="btn ghost" id="shCopy">Link kopieren</button>
+    </div>
+    <div class="card stack">
+      <div class="row" style="justify-content:space-between"><h2>Deine Freunde & Partner</h2><span class="pill">${list.length}</span></div>
+      ${list.length ? `<div>${list.map(x=>`<a class="kv" href="#fr:${encodeURIComponent(x.data.id)}" style="text-decoration:none;color:inherit"><span>${x.tag==="Partner"?"❤️":"👋"} <b>${esc(x.data.n||"Ohne Namen")}</b><br><span class="sub">${esc(x.tag||"Freund")}${x.data.u?` · Stand ${esc(fmtDate(x.data.u))}`:""}</span></span><span>${x.data.l!=null?`${x.data.l>=0?"−":"+"}${fmt(Math.abs(x.data.l))} kg`:""} ›</span></a>`).join("")}</div>`
+        : `<div class="empty">Noch niemand. Wenn dir jemand seinen Link schickt, erscheint er hier.</div>`}
+      <button class="btn" id="shPaste">Link von Freund einfügen</button>
+      <p class="sub" style="margin:0">Tipp: Wenn du die App vom Home-Bildschirm nutzt, öffnet sich ein Link oft im Browser. Kopiere ihn dann und füge ihn hier ein, damit er in deiner App landet.</p>
+    </div>
+  </div>`;
+  const prev = () => { const p = buildPayload(); $("#shPrev").innerHTML = friendHtml(p); $("#shPrevName").textContent = p.n || "Dein Fortschritt"; };
+  prev();
+  $("#shName").addEventListener("input", e=>{ settings.shareName = e.target.value.trim().slice(0,30); saveSettings(); prev(); });
+  $("#shFields").onclick = e=>{ const b = e.target.closest("button[data-k]"); if(!b) return; const k=b.dataset.k; settings.shareFields[k] = !settings.shareFields[k]; b.setAttribute("aria-pressed", String(settings.shareFields[k])); saveSettings(); prev(); };
+  $("#shWa").onclick = async ()=>{ location.href = "https://wa.me/?text=" + encodeURIComponent(await shareText()); };
+  $("#shMore").onclick = async ()=>{
+    const text = await shareText();
+    if (navigator.share){ try { await navigator.share({title:"Peptide Guru – mein Fortschritt", text}); } catch(_){} }
+    else copyText(text);
+  };
+  $("#shCopy").onclick = async ()=> copyText(await shareText());
+  $("#shImg").onclick = shareImage;
+  $("#shPaste").onclick = openPasteFriend;
+}
+async function copyText(t){
+  try { await navigator.clipboard.writeText(t); toast("Kopiert ✓"); }
+  catch(_){ openDlg("Link kopieren", `<textarea readonly style="min-height:140px">${esc(t)}</textarea>`, [{label:"Fertig", cls:"primary", onclick:closeDlg}]); }
+}
+function openPasteFriend(){
+  openDlg("Link einfügen", `<div class="stack">
+    <p class="sub" style="margin:0">Füge den Link ein, den dir dein Partner oder Freund geschickt hat.</p>
+    <textarea id="pfText" placeholder="https://…#friend=…"></textarea>
+    <div id="pfMsg" class="sub"></div></div>`,
+    [{label:"Abbrechen", onclick:closeDlg},{label:"Öffnen", cls:"primary", onclick:async()=>{
+      try { const f = await decodeShare($("#pfText").value); closeDlg(); pendingFriend = f; location.hash = "#friend=open"; }
+      catch(err){ $("#pfMsg").textContent = (err && err.message) || "Link ungültig."; }
+    }}]);
+}
+let pendingFriend = null;
+async function viewFriendLink(v, code){
+  v.innerHTML = `<div class="card"><div class="empty">Lade Fortschritt …</div></div>`;
+  let f;
+  try { f = (code==="open" && pendingFriend) ? pendingFriend : await decodeShare(code); }
+  catch(err){ v.innerHTML = `<div class="card stack"><h2>Link geht nicht</h2><p class="sub" style="margin:0">${esc((err&&err.message)||"Der Link ist ungültig.")}</p><a class="btn" href="#home" style="text-align:center;text-decoration:none">Zur Übersicht</a></div>`; return; }
+  pendingFriend = null;
+  if (f.id === settings.shareId){
+    v.innerHTML = `<div class="stack"><div class="card stack"><h2>Das ist dein eigener Link</h2><p class="sub" style="margin:0">So sehen andere deinen Fortschritt:</p></div><div class="card stack" style="gap:12px">${friendHtml(f)}</div><a class="btn" href="#share" style="text-align:center;text-decoration:none">Zurück zum Teilen</a></div>`;
+    return;
+  }
+  const known = friends[f.id];
+  if (known){
+    known.data = f; known.saved = new Date().toISOString(); friendsSave();
+    toast(`${f.n||"Fortschritt"} aktualisiert ✓`);
+    history.replaceState(null, "", "#fr:"+encodeURIComponent(f.id)); v.dataset.view=""; render(); return;
+  }
+  let tag = "Freund";
+  v.innerHTML = `<div class="stack">
+    <div class="card stack" style="gap:12px;box-shadow:var(--glow)">
+      <div class="row" style="justify-content:space-between;align-items:baseline"><h2>${esc(f.n||"Geteilter Fortschritt")}</h2><span class="sub">${f.u?`Stand ${esc(fmtDate(f.u))}`:""}</span></div>
+      ${friendHtml(f)}
+    </div>
+    <div class="card stack">
+      <h2>Speichern als …</h2>
+      <div class="seg" id="flTag"><button type="button" data-t="Partner" aria-pressed="false">❤️ Partner</button><button type="button" data-t="Freund" aria-pressed="true">👋 Freund</button></div>
+      <button class="btn primary" id="flSave">Speichern</button>
+      <p class="sub" style="margin:0">Wird nur auf diesem Handy gespeichert. Schickt ${esc(f.n||"die Person")} dir später einen neuen Link, wird der Stand automatisch aktualisiert.</p>
+    </div>
+  </div>`;
+  $("#flTag").onclick = e=>{ const b=e.target.closest("button[data-t]"); if(!b) return; tag=b.dataset.t; $("#flTag").querySelectorAll("button").forEach(x=>x.setAttribute("aria-pressed", String(x===b))); };
+  $("#flSave").onclick = ()=>{ friends[f.id] = {data:f, tag, saved:new Date().toISOString()}; friendsSave(); toast("Gespeichert ✓"); location.hash = "#fr:"+encodeURIComponent(f.id); };
+}
+function viewFriend(v, id){
+  const x = friends[id];
+  if (!x){ v.innerHTML = `<div class="card stack"><div class="empty">Nicht gefunden.</div><a class="btn" href="#share" style="text-align:center;text-decoration:none">Zurück</a></div>`; return; }
+  const f = x.data, s = stats();
+  const mine = (s.first && s.last) ? s.first.weight - s.last.weight : null;
+  let together = "";
+  if (f.l!=null && mine!=null){
+    const sum = f.l + mine;
+    together = `<div class="card stack" style="gap:8px">
+      <h2>${x.tag==="Partner" ? "Ihr zusammen" : "Im Vergleich"}</h2>
+      ${x.tag==="Partner" ? `<div class="bigdelta num" style="font-size:44px">${sum>=0?"−":"+"}${fmt(Math.abs(sum))}<span style="font-size:22px"> kg</span></div>` : ""}
+      <div class="kv"><span>Du</span><span>${mine>=0?"−":"+"}${fmt(Math.abs(mine))} kg</span></div>
+      <div class="kv"><span>${esc(f.n||"Die andere Person")}</span><span>${f.l>=0?"−":"+"}${fmt(Math.abs(f.l))} kg</span></div>
+    </div>`;
+  }
+  v.innerHTML = `<div class="stack">
+    <div class="card stack" style="gap:12px;box-shadow:var(--glow)">
+      <div class="row" style="justify-content:space-between;align-items:baseline"><h2>${x.tag==="Partner"?"❤️":"👋"} ${esc(f.n||"Ohne Namen")}</h2><span class="sub">${f.u?`Stand ${esc(fmtDate(f.u))}`:""}</span></div>
+      ${friendHtml(f)}
+    </div>
+    ${together}
+    <div class="card stack">
+      <div class="seg" id="frTag"><button type="button" data-t="Partner" aria-pressed="${x.tag==="Partner"}">❤️ Partner</button><button type="button" data-t="Freund" aria-pressed="${x.tag!=="Partner"}">👋 Freund</button></div>
+      <p class="sub" style="margin:0">Neuer Stand? Bitte ${esc(f.n||"die Person")}, dir einen neuen Link zu schicken.</p>
+      <div class="row"><a class="btn grow" href="#share" style="text-align:center;text-decoration:none">Zurück</a><button class="btn danger grow" id="frDel">Entfernen</button></div>
+    </div>
+  </div>`;
+  $("#frTag").onclick = e=>{ const b=e.target.closest("button[data-t]"); if(!b) return; x.tag=b.dataset.t; friendsSave(); v.dataset.view=""; render(); };
+  $("#frDel").onclick = ()=> confirmDlg("Entfernen?", `${f.n||"Diese Person"} von diesem Handy entfernen?`, "Entfernen", ()=>{ delete friends[id]; friendsSave(); location.hash="#share"; });
+}
+
+/* Teilbild 1080×1350 für WhatsApp-Status, Instagram usw. */
+function loadImg(src){ return new Promise(res=>{ const i=new Image(); i.onload=()=>res(i); i.onerror=()=>res(null); i.src=src; }); }
+async function shareImage(){
+  const p = buildPayload();
+  const W=1080, H=1350, c=document.createElement("canvas"); c.width=W; c.height=H;
+  const g = c.getContext("2d");
+  try { await document.fonts.ready; } catch(_){}
+  const D = "'Saira Condensed','Arial Narrow',sans-serif", B = "Figtree,system-ui,sans-serif";
+  let bg = g.createLinearGradient(0,0,0,H); bg.addColorStop(0,"#0c1d3a"); bg.addColorStop(1,"#04070d"); g.fillStyle=bg; g.fillRect(0,0,W,H);
+  const glow = g.createRadialGradient(W/2,-60,20,W/2,-60,760); glow.addColorStop(0,"rgba(47,140,255,.45)"); glow.addColorStop(1,"rgba(47,140,255,0)"); g.fillStyle=glow; g.fillRect(0,0,W,H);
+  const logo = await loadImg("icon-192.png");
+  if (logo){ g.save(); g.beginPath(); g.arc(125,125,55,0,Math.PI*2); g.clip(); g.drawImage(logo,70,70,110,110); g.restore(); }
+  g.fillStyle="#eef4ff"; g.font=`800 56px ${D}`; g.fillText("PEPTIDE GURU",205,118);
+  g.fillStyle="#8fa0bd"; g.font=`500 30px ${B}`; g.fillText(p.n ? p.n : "Mein Fortschritt", 205, 162);
+  let y = 300;
+  if (p.l!=null){
+    g.fillStyle="#8fa0bd"; g.font=`700 30px ${B}`; g.fillText("SEIT START",70,y); y+=200;
+    const big = `${p.l>=0?"−":"+"}${fmt(Math.abs(p.l))}`;
+    g.font=`800 230px ${D}`; const bw = g.measureText(big).width;
+    const tg = g.createLinearGradient(0,y-190,0,y); tg.addColorStop(0,"#ffffff"); tg.addColorStop(1,"#9fd8ff"); g.fillStyle=tg; g.fillText(big,64,y);
+    g.font=`800 90px ${D}`; g.fillText(" kg",64+bw,y);
+    y+=62; g.fillStyle="#8fa0bd"; g.font=`500 34px ${B}`;
+    g.fillText(`${p.d!=null?`in ${p.d} Tagen · ${weeksTxt(p.d)} Wochen`:""}${p.lp!=null?` · ${p.l>=0?"−":"+"}${fmt(Math.abs(p.lp))} %`:""}`,70,y);
+    y+=60;
+  }
+  for (const [k,val] of friendLines(p).filter(l=>l[0]!=="Ø pro 7 Tage").slice(0,4)){
+    g.strokeStyle="#1a2842"; g.lineWidth=2; g.beginPath(); g.moveTo(70,y); g.lineTo(W-70,y); g.stroke();
+    y+=56; g.fillStyle="#8fa0bd"; g.font=`600 32px ${B}`; g.fillText(k,70,y);
+    g.fillStyle="#eef4ff"; g.font=`700 34px ${B}`; g.textAlign="right"; g.fillText(val, W-70, y); g.textAlign="left"; y+=28;
+  }
+  const pts = friendChartPts(p);
+  if (pts && y < H-330){
+    const x0=70, x1=W-70, y0=Math.max(y+40, H-340), y1=H-140;
+    const ts=pts.map(q=>new Date(q.t).getTime()), ys=pts.map(q=>q.y);
+    const tmin=Math.min(...ts), tmax=Math.max(...ts)||tmin+1, ymin=Math.min(...ys), ymax=Math.max(...ys), pad=Math.max((ymax-ymin)*.15,.5);
+    const X=t=>x0+(t-tmin)/((tmax-tmin)||1)*(x1-x0), Y=v=>y0+(1-(v-(ymin-pad))/((ymax-ymin)+2*pad))*(y1-y0);
+    g.beginPath(); pts.forEach((q,i)=>{ const px=X(ts[i]), py=Y(q.y); i?g.lineTo(px,py):g.moveTo(px,py); });
+    g.strokeStyle="#5fd4ff"; g.lineWidth=7; g.lineJoin="round"; g.lineCap="round"; g.shadowColor="rgba(95,212,255,.7)"; g.shadowBlur=18; g.stroke(); g.shadowBlur=0;
+    g.lineTo(X(ts[ts.length-1]),y1); g.lineTo(X(ts[0]),y1); g.closePath(); g.fillStyle="rgba(47,140,255,.14)"; g.fill();
+  }
+  g.fillStyle="#56637a"; g.font=`500 26px ${B}`; g.textAlign="center"; g.fillText("Peptide Guru Tracker · cimi80-hub.github.io/peptide-guru", W/2, H-60); g.textAlign="left";
+  const blob = await new Promise(r=>c.toBlob(r,"image/png"));
+  if (!blob){ toast("Bild konnte nicht erstellt werden"); return; }
+  const file = new File([blob], "peptide-guru-fortschritt.png", {type:"image/png"});
+  try {
+    if (navigator.canShare && navigator.canShare({files:[file]})){ await navigator.share({files:[file], title:"Mein Fortschritt"}); return; }
+  } catch(e){ if (e && e.name==="AbortError") return; }
+  const a=document.createElement("a"); a.href=URL.createObjectURL(blob); a.download=file.name; document.body.appendChild(a); a.click(); setTimeout(()=>{ URL.revokeObjectURL(a.href); a.remove(); },1000);
+  toast("Bild gespeichert");
+}
 connect();
 })();
 </script>

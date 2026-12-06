@@ -299,8 +299,9 @@ try { const m = localStorage.getItem("retatracker.aimode"); if (m) aiMode = m; c
 /* ---------- helpers ---------- */
 const $ = (s, r=document) => r.querySelector(s);
 const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
-const fmt = (n, d=1) => (n==null || isNaN(n)) ? "–" : Number(n).toLocaleString("de-DE",{minimumFractionDigits:d,maximumFractionDigits:d});
-const sign = (n, d=1) => (n==null||isNaN(n)) ? "–" : (n>0?"+":n<0?"−":"±") + fmt(Math.abs(n), d);
+/* ohne Stellenangabe: 1–2 Nachkommastellen (69,95 bleibt 69,95; 70 wird 70,0) */
+const fmt = (n, d) => (n==null || isNaN(n)) ? "–" : Number(n).toLocaleString("de-DE", d==null ? {minimumFractionDigits:1, maximumFractionDigits:2} : {minimumFractionDigits:d, maximumFractionDigits:d});
+const sign = (n, d) => (n==null||isNaN(n)) ? "–" : (n>0?"+":n<0?"−":"±") + fmt(Math.abs(n), d);
 const DAY = 86400000;
 const fmtDate = d => new Date(d).toLocaleDateString("de-DE",{day:"2-digit",month:"2-digit",year:"numeric"});
 const fmtDateShort = d => new Date(d).toLocaleDateString("de-DE",{day:"2-digit",month:"2-digit"});
@@ -964,7 +965,7 @@ function viewLog(v){
     </div>
     <div class="card stack">
       <div class="row">
-        <label class="f grow" for="f-weight">Gewicht (kg)<input type="text" inputmode="decimal" id="f-weight" value="${e.weight!=null?fmt(e.weight):""}" placeholder="z. B. 90,3"><span class="sub" id="f-weight-chk" aria-live="polite"></span></label>
+        <label class="f grow" for="f-weight">Gewicht (kg)<input type="text" inputmode="decimal" id="f-weight" value="${e.weight!=null?fmt(e.weight):""}" placeholder="z. B. 69,95"><span class="sub" id="f-weight-chk" aria-live="polite"></span></label>
         <label class="f grow" for="f-waist">Taille (cm)<input type="text" inputmode="decimal" id="f-waist" value="${e.waistCircumference!=null?fmt(e.waistCircumference):""}" placeholder="z. B. 89,8"><span class="sub" id="f-waist-chk" aria-live="polite"></span></label>
       </div>
     </div>
@@ -1053,7 +1054,7 @@ function energyCard(){
     <h2>Kalorien &amp; Defizit</h2>
     <p class="sub" style="margin:0">Grundumsatz, Tagesbedarf mit deinen Schritten und was ein Defizit an Kilos bringen würde. Größe und Zielgewicht kommen aus den Einstellungen oben.</p>
     <div class="row">
-      <label class="f grow" for="e-w">Gewicht (kg)<input type="text" inputmode="decimal" step="0.1" id="e-w" value="${(()=>{ const cw = (w && (!settings.calcWeightAt || w.date > settings.calcWeightAt)) ? w.weight : (settings.calcWeight ?? (w?w.weight:null)); return cw!=null?fmt(cw):""; })()}" placeholder="z. B. 90,3"></label>
+      <label class="f grow" for="e-w">Gewicht (kg)<input type="text" inputmode="decimal" step="0.01" id="e-w" value="${(()=>{ const cw = (w && (!settings.calcWeightAt || w.date > settings.calcWeightAt)) ? w.weight : (settings.calcWeight ?? (w?w.weight:null)); return cw!=null?fmt(cw):""; })()}" placeholder="z. B. 69,95"></label>
       <label class="f grow" for="e-age">Alter<input type="number" inputmode="numeric" id="e-age" value="${settings.age??""}"></label>
     </div>
     <div class="seg" role="group" aria-label="Geschlecht">
@@ -2044,16 +2045,16 @@ function buildPayload(){
   if (s.first && s.last){
     p.t0 = s.first.date.slice(0,10);
     p.d = Math.max(0, Math.round((new Date(s.last.date)-new Date(s.first.date))/DAY));
-    if (f.kg){ p.l = r1(s.first.weight - s.last.weight); p.lp = r1((s.first.weight - s.last.weight)/s.first.weight*100); if (s.perWeek!=null) p.pw = r2(s.perWeek); }
-    if (f.weight){ p.s = r1(s.first.weight); p.c = r1(s.last.weight); }
+    if (f.kg){ p.l = r2(s.first.weight - s.last.weight); p.lp = r1((s.first.weight - s.last.weight)/s.first.weight*100); if (s.perWeek!=null) p.pw = r2(s.perWeek); }
+    if (f.weight){ p.s = r2(s.first.weight); p.c = r2(s.last.weight); }
     if (f.chart && w.length>1){
       const base = new Date(w[0].date).getTime(), ref = f.weight ? 0 : w[0].weight;
       let pts = w;
       if (pts.length>40){ const st = (w.length-1)/39; pts = Array.from({length:40}, (_,i)=>w[Math.round(i*st)]); }
-      p.w = pts.map(e=>[Math.round((new Date(e.date).getTime()-base)/DAY), r1(e.weight-ref)]);
+      p.w = pts.map(e=>[Math.round((new Date(e.date).getTime()-base)/DAY), r2(e.weight-ref)]);
       if (!f.weight) p.wr = 1;
     }
-    if (f.goal && settings.goalWeight && s.goalPct!=null){ p.gp = Math.round(s.goalPct); p.gl = r1(Math.max(0, s.toGoal)); if (f.weight) p.g = r1(settings.goalWeight); }
+    if (f.goal && settings.goalWeight && s.goalPct!=null){ p.gp = Math.round(s.goalPct); p.gl = r2(Math.max(0, s.toGoal)); if (f.weight) p.g = r2(settings.goalWeight); }
     if (f.waist && s.waistChange!=null) p.wc = r1(s.waistChange);
   }
   if (f.dose){ const all = doseStats(), ds = all[0]; if (ds){ p.pe = String(ds.name).slice(0,40); p.dm = r2(ds.last.doseMg); p.wk = r2(ds.week); p.iv = settings.intervalDays||7; p.dd = ds.last.date.slice(0,10);
@@ -2646,7 +2647,7 @@ fetch("index.html", {cache:"no-store"}).then(r=>r.ok?r.text():"").then(t=>{ ptrB
 /* ---------- Motivations-Popups: 10 Designs, wechseln sich der Reihe nach ab ---------- */
 const CEL_KEY = "retatracker.cel.next";
 const pick = a => a[Math.floor(Math.random()*a.length)];
-const kg = (x,d=1) => fmt(x,d)+" kg";
+const kg = (x,d) => fmt(x,d)+" kg";
 function celData(e, before){
   const prevs = before.filter(x=>x.id!==e.id && x.date<=e.date);
   const prev = prevs[prevs.length-1];

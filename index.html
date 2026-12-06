@@ -2321,25 +2321,37 @@ async function liveDecrypt(rec){
 const liveUrl = (sub="") => `${LIVE_DB}/rooms/${liveCtx.rid}${sub}.json`;
 function liveOn(){ return !!(LIVE_DB && settings.liveCode); }
 function liveSaveCache(){ try { localStorage.setItem(LS_LIVE, JSON.stringify(liveMembers)); localStorage.setItem(LS_LTAG, JSON.stringify(liveTags)); } catch(_){} }
-function liveSchedule(){ if (!liveOn() || swapping) return; clearTimeout(livePushTimer); livePushTimer = setTimeout(livePush, 1200); }
-async function livePush(){
+/* "dirty"-Merker bleibt gespeichert, bis der Server den Stand bestätigt – so geht nichts verloren,
+   auch wenn die App direkt nach dem Eintrag geschlossen wird */
+const LS_LDIRTY = "retatracker.live.dirty";
+const liveDirty = v => { try { v ? localStorage.setItem(LS_LDIRTY, "1") : localStorage.removeItem(LS_LDIRTY); } catch(_){} };
+const isLiveDirty = () => { try { return localStorage.getItem(LS_LDIRTY)==="1"; } catch(_){ return false; } };
+let liveSentAt = 0, livePushing = null;
+function liveSchedule(){ if (!liveOn() || swapping) return; liveDirty(true); clearTimeout(livePushTimer); livePushTimer = setTimeout(livePush, 400); }
+function livePush(opts){
+  if (livePushing) return livePushing.then(()=> isLiveDirty() ? livePushNow(opts) : undefined);
+  return livePushing = livePushNow(opts).finally(()=>{ livePushing = null; });
+}
+async function livePushNow(opts={}){
   if (!liveOn()) return;
+  clearTimeout(livePushTimer);
   try {
     if (!liveCtx || liveCtx.code!==settings.liveCode) liveCtx = await liveKeys(settings.liveCode);
     const cfg = shareCfg();
     const body = await liveEncrypt({v:1, id:cfg.shareId, n:cfg.shareName||"", f:cfg.shareFields,
       s:{goalWeight:settings.goalWeight, heightCm:settings.heightCm, intervalDays:settings.intervalDays},
       lw: settings.liveWeight!==false, e:entries.map(cleanBody)});
-    const r = await fetch(liveUrl("/"+cfg.shareId), {method:"PUT", body:JSON.stringify(body)});
+    const json = JSON.stringify(body);
+    const r = await fetch(liveUrl("/"+cfg.shareId), {method:"PUT", body:json, cache:"no-store", keepalive: !!opts.leaving && json.length < 60000});
     if (!r.ok) throw new Error("HTTP "+r.status);
-    liveState = "verbunden";
-  } catch(err){ liveState = "Fehler beim Senden"; try{ console.error("live push", err); }catch(_){} }
+    liveDirty(false); liveSentAt = Date.now(); liveState = "verbunden";
+  } catch(err){ liveDirty(true); liveState = "Fehler beim Senden"; try{ console.error("live push", err); }catch(_){} }
 }
 async function liveFetch(){
   if (!liveOn()) return;
   try {
     if (!liveCtx || liveCtx.code!==settings.liveCode) liveCtx = await liveKeys(settings.liveCode);
-    const r = await fetch(liveUrl()); if (!r.ok) throw new Error("HTTP "+r.status);
+    const r = await fetch(liveUrl(), {cache:"no-store"}); if (!r.ok) throw new Error("HTTP "+r.status);
     const room = await r.json() || {};
     const me = shareCfg().shareId, next = {};
     for (const [mid, rec] of Object.entries(room)){
@@ -2350,7 +2362,7 @@ async function liveFetch(){
           s:(m.s&&typeof m.s==="object")?m.s:{}, e:Array.isArray(m.e)?m.e.slice(0,5000).filter(x=>x&&typeof x==="object").map(normalize):[]};
       } catch(_){ /* falscher Schlüssel / kaputt */ }
     }
-    liveMembers = next; liveLast = Date.now(); liveState = "verbunden"; liveSaveCache();
+    liveMembers = next; liveLast = Date.now(); if (!isLiveDirty()) liveState = "verbunden"; liveSaveCache();
     const t = (location.hash||"").slice(1);
     if (t==="share" || t==="home" || t==="" || t.startsWith("lv:")) dataChanged();
   } catch(err){ liveState = "offline"; }
@@ -2367,8 +2379,16 @@ async function liveStart(){
     liveES.onerror = ()=>{ liveState = "verbinde neu …"; };
   } catch(_){}
 }
-document.addEventListener("visibilitychange", ()=>{ if (document.visibilityState==="visible" && liveOn()) liveFetch(); });
-setInterval(()=>{ if (liveOn() && document.visibilityState==="visible") liveFetch(); }, 60000);
+async function liveSyncNow(){ if (!liveOn()) return; await livePush(); await liveFetch(); }
+document.addEventListener("visibilitychange", ()=>{
+  if (!liveOn()) return;
+  if (document.visibilityState==="hidden"){ if (isLiveDirty()) livePush({leaving:true}); }
+  else { liveSyncNow(); if (!liveES || liveES.readyState===2) liveStart(); }
+});
+window.addEventListener("pagehide", ()=>{ if (liveOn() && isLiveDirty()) livePush({leaving:true}); });
+window.addEventListener("online", ()=>{ if (liveOn()) liveSyncNow(); });
+window.addEventListener("pageshow", e=>{ if (e.persisted && liveOn()) liveSyncNow(); });
+setInterval(()=>{ if (liveOn() && document.visibilityState==="visible"){ if (isLiveDirty()) livePush(); liveFetch(); } }, 30000);
 function newLiveCode(){ return b64u(crypto.getRandomValues(new Uint8Array(16))); }
 async function liveJoin(code){
   settings.liveCode = code; saveSettings(); liveMembers = {}; liveSaveCache();
@@ -2406,6 +2426,7 @@ function liveCardHtml(){
   const n = liveList().length;
   return `<div class="card stack" style="box-shadow:var(--glow)">
     <div class="row" style="justify-content:space-between"><h2>🟢 Live</h2><span class="pill" style="color:${liveState==="verbunden"?"var(--good)":"var(--warn)"}">${esc(liveState)}</span></div>
+    <span class="sub" style="margin-top:-6px">${isLiveDirty()?"⏳ Dein neuer Stand wird gesendet …":liveSentAt?`✓ Dein Stand gesendet ${esc(liveAgo(liveSentAt))}`:""}</span>
     ${n ? `<div>${liveRowsHtml()}</div>` : `<p class="sub" style="margin:0;font-size:15px">Noch niemand verbunden. Schick deinem Partner den Live-Link.</p>`}
     <button class="wa-btn" id="lvWa" style="justify-content:center">Partner per WhatsApp einladen</button>
     <div class="row"><button class="btn grow" id="lvCopy">Live-Link kopieren</button><button class="btn danger grow" id="lvLeave">Live beenden</button></div>
@@ -2499,9 +2520,9 @@ function viewLive(v, id){
       const res = await fetch("index.html", {cache:"no-store"}).catch(()=>null);
       const txt = res && res.ok ? await res.text() : null;
       if (txt && ptrBase && txt.length!==ptrBase){ location.reload(); return; }
-      if (liveOn()){ await livePush(); await liveFetch(); }
+      if (liveOn()) await liveSyncNow();
       $("#view").dataset.view = ""; render();
-      toast(liveOn() ? "Aktualisiert 🟢" : "Aktualisiert");
+      toast(!liveOn() ? "Aktualisiert" : liveState==="verbunden" ? "Aktualisiert 🟢" : `Live: ${liveState} – Internet prüfen`);
     } finally { setTimeout(()=>{ el.classList.remove("spin"); set(0,true); busy=false; }, 300); }
   });
 })();

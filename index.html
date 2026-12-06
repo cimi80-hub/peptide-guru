@@ -542,7 +542,7 @@ function render(){
   if (tab.startsWith("friend=") || tab.startsWith("fr:") || tab.startsWith("lv:") || tab.startsWith("live=") || tab==="share"){
     document.querySelectorAll("nav.tabs a").forEach(a=>a.setAttribute("aria-current","false"));
     if (tab==="share"){ if (typing() && v.dataset.view==="share") return; v.dataset.view="share"; viewShare(v); }
-    else if (tab.startsWith("lv:")){ v.dataset.view="lv"; viewLive(v, decodeURIComponent(tab.slice(3))); }
+    else if (tab.startsWith("lv:")){ if (typing() && v.dataset.view==="lv") return; v.dataset.view="lv"; viewLive(v, decodeURIComponent(tab.slice(3))); }
     else if (tab.startsWith("live=")){ if (v.dataset.view==="livejoin") return; v.dataset.view="livejoin"; viewLiveJoin(v, tab.slice(5)); }
     else if (tab.startsWith("fr:")){ v.dataset.view="fr"; viewFriend(v, decodeURIComponent(tab.slice(3))); }
     else { if (v.dataset.view==="friendlink") return; v.dataset.view="friendlink"; viewFriendLink(v, tab.slice(7)); }
@@ -2301,6 +2301,10 @@ const LS_LIVE = "retatracker.live.v1", LS_LTAG = "retatracker.livetags.v1";
 let liveMembers = {}, liveTags = {}, liveCtx = null, liveES = null, livePushTimer = null, liveState = "aus", liveLast = 0;
 try { liveMembers = JSON.parse(localStorage.getItem(LS_LIVE)||"{}") || {}; } catch(_){}
 try { liveTags = JSON.parse(localStorage.getItem(LS_LTAG)||"{}") || {}; } catch(_){}
+/* eigene Namen für Partner (nur auf diesem Handy) */
+const LS_LNAME = "retatracker.livenames.v1";
+let liveNames = {};
+try { liveNames = JSON.parse(localStorage.getItem(LS_LNAME)||"{}") || {}; } catch(_){}
 let swapping = false;
 const hex = buf => [...new Uint8Array(buf)].map(b=>b.toString(16).padStart(2,"0")).join("");
 async function liveKeys(code){
@@ -2320,7 +2324,7 @@ async function liveDecrypt(rec, key){
 }
 const liveUrl = (sub="") => `${LIVE_DB}/rooms/${liveCtx.rid}${sub}.json`;
 function liveOn(){ return !!(LIVE_DB && settings.liveCode); }
-function liveSaveCache(){ try { localStorage.setItem(LS_LIVE, JSON.stringify(liveMembers)); localStorage.setItem(LS_LTAG, JSON.stringify(liveTags)); } catch(_){} }
+function liveSaveCache(){ try { localStorage.setItem(LS_LNAME, JSON.stringify(liveNames)); localStorage.setItem(LS_LIVE, JSON.stringify(liveMembers)); localStorage.setItem(LS_LTAG, JSON.stringify(liveTags)); } catch(_){} }
 /* "dirty"-Merker bleibt gespeichert, bis der Server den Stand bestätigt – so geht nichts verloren,
    auch wenn die App direkt nach dem Eintrag geschlossen wird */
 const LS_LDIRTY = "retatracker.live.dirty";
@@ -2358,7 +2362,7 @@ async function liveFetch(){
       if (mid===me || !rec || !rec.ct) continue;
       try {
         const m = await liveDecrypt(rec);
-        next[safeId(mid)] = {id:safeId(mid), lw:m.lw!==false, n:String(m.n||"").slice(0,30), t:+rec.t||Date.now(), f:(m.f&&typeof m.f==="object")?m.f:{},
+        next[safeId(mid)] = {id:safeId(mid), lw:m.lw!==false, on:String(m.n||"").slice(0,30), n:(liveNames[safeId(mid)]||String(m.n||"")).slice(0,30), t:+rec.t||Date.now(), f:(m.f&&typeof m.f==="object")?m.f:{},
           s:(m.s&&typeof m.s==="object")?m.s:{}, e:Array.isArray(m.e)?m.e.slice(0,5000).filter(x=>x&&typeof x==="object").map(normalize):[]};
       } catch(_){ /* falscher Schlüssel / kaputt */ }
     }
@@ -2429,6 +2433,7 @@ function liveCardHtml(){
     <div class="row" style="justify-content:space-between"><h2>🟢 Live</h2><span class="pill" style="color:${liveState==="verbunden"?"var(--good)":"var(--warn)"}">${esc(liveState)}</span></div>
     <span class="sub" style="margin-top:-6px">${isLiveDirty()?"⏳ Dein neuer Stand wird gesendet …":liveSentAt?`✓ Dein Stand gesendet ${esc(liveAgo(liveSentAt))}`:""}</span>
     ${n ? `<div>${liveRowsHtml()}</div>` : `<p class="sub" style="margin:0;font-size:15px">Noch niemand verbunden. Tippe auf „Partner verbinden“ und lass deinen Partner den Code in seiner App eingeben.</p>`}
+    <label class="f" for="lvName">Dein Name (sehen die anderen)<input type="text" id="lvName" maxlength="30" value="${esc(settings.shareName||"")}" placeholder="z. B. Cem, Schatz …"></label>
     <button class="btn primary" id="lvPair">🔑 Partner verbinden (Code anzeigen)</button>
     <button class="wa-btn" id="lvWa" style="justify-content:center;opacity:.85">Oder per WhatsApp-Link einladen</button>
     <button class="btn ghost" id="lvCode" style="font-size:14px">🔑 Ich habe einen Code von meinem Partner</button>
@@ -2441,6 +2446,7 @@ function bindLiveCard(){
   const on = (id, fn) => { const el = $(id); if (el) el.onclick = fn; };
   on("#lvNew", async()=>{ await liveJoin(newLiveCode()); render(); showPairCode(); });
   on("#lvPair", showPairCode);
+  { const ni = $("#lvName"); if (ni) ni.addEventListener("input", ()=>{ settings.shareName = ni.value.trim().slice(0,30); saveSettings(); const o = $("#shName"); if (o) o.value = ni.value; }); }
   on("#lvCode", enterPairCode);
   on("#lvEnter", ()=> openDlg("Live-Link einfügen", `<div class="stack"><textarea id="lvText" placeholder="https://…#live=…"></textarea><div id="lvMsg" class="sub"></div></div>`,
     [{label:"Abbrechen", onclick:closeDlg},{label:"Verbinden", cls:"primary", onclick:async()=>{ const m = String($("#lvText").value).match(/(?:live=)?([A-Za-z0-9_\-]{20,})/); if(!m){ $("#lvMsg").textContent="Kein gültiger Live-Link."; return; } closeDlg(); await liveJoin(m[1]); render(); }}]));
@@ -2542,10 +2548,12 @@ function viewLive(v, id){
     ${together}
     <div class="card"><h2 style="margin-bottom:6px">Letzte Einträge</h2>${rows || '<div class="empty">Noch keine Einträge.</div>'}</div>
     <div class="card stack">
+      <label class="f" for="lvAlias">Name für dich anzeigen<input type="text" id="lvAlias" maxlength="30" value="${esc(liveNames[id]||"")}" placeholder="${esc(m.on||m.n||"z. B. Schatz")}"></label>
       <div class="seg" id="lvTag"><button type="button" data-t="Partner" aria-pressed="${tag==="Partner"}">❤️ Partner</button><button type="button" data-t="Freund" aria-pressed="${tag!=="Partner"}">👋 Freund</button></div>
       <a class="btn" href="#share" style="text-align:center;text-decoration:none">Zurück</a>
     </div>
   </div>`;
+  $("#lvAlias").addEventListener("change", e=>{ const val = e.target.value.trim().slice(0,30); if (val) liveNames[id]=val; else delete liveNames[id]; m.n = val || m.on || ""; liveSaveCache(); v.dataset.view=""; render(); toast("Name gespeichert ✓"); });
   $("#lvTag").onclick = e=>{ const b=e.target.closest("button[data-t]"); if(!b) return; liveTags[id]=b.dataset.t; liveSaveCache(); v.dataset.view=""; render(); };
 }
 

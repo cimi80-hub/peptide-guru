@@ -2309,13 +2309,13 @@ async function liveKeys(code){
   const key = await crypto.subtle.importKey("raw", await crypto.subtle.digest("SHA-256", enc("key:"+code)), "AES-GCM", false, ["encrypt","decrypt"]);
   return {code, rid, key};
 }
-async function liveEncrypt(obj){
+async function liveEncrypt(obj, key){
   const iv = crypto.getRandomValues(new Uint8Array(12));
-  const ct = await crypto.subtle.encrypt({name:"AES-GCM", iv}, liveCtx.key, new TextEncoder().encode(JSON.stringify(obj)));
+  const ct = await crypto.subtle.encrypt({name:"AES-GCM", iv}, key || liveCtx.key, new TextEncoder().encode(JSON.stringify(obj)));
   return {iv:b64u(iv), ct:b64u(new Uint8Array(ct)), t:Date.now()};
 }
-async function liveDecrypt(rec){
-  const pt = await crypto.subtle.decrypt({name:"AES-GCM", iv:unb64u(rec.iv)}, liveCtx.key, unb64u(rec.ct));
+async function liveDecrypt(rec, key){
+  const pt = await crypto.subtle.decrypt({name:"AES-GCM", iv:unb64u(rec.iv)}, key || liveCtx.key, unb64u(rec.ct));
   return JSON.parse(new TextDecoder().decode(pt));
 }
 const liveUrl = (sub="") => `${LIVE_DB}/rooms/${liveCtx.rid}${sub}.json`;
@@ -2420,15 +2420,18 @@ function liveCardHtml(){
   if (!settings.liveCode) return `<div class="card stack" style="box-shadow:var(--glow)">
     <h2>🟢 Live mit Partner</h2>
     <p class="sub" style="margin:0;font-size:15px">Ihr seht gegenseitig jeden neuen Eintrag sofort. Verschlüsselt – nur wer euren Live-Code hat, kann mitlesen.</p>
-    <button class="btn primary" id="lvNew">Live-Verbindung starten</button>
-    <button class="btn" id="lvEnter">Ich habe einen Live-Link</button>
+    <button class="btn primary" id="lvNew">Live starten & Code anzeigen</button>
+    <button class="btn primary" id="lvCode" style="background:var(--surface2,transparent);border:1px solid var(--accent);color:inherit">🔑 Ich habe einen Code</button>
+    <button class="btn ghost" id="lvEnter" style="font-size:14px">Ich habe einen Live-Link</button>
   </div>`;
   const n = liveList().length;
   return `<div class="card stack" style="box-shadow:var(--glow)">
     <div class="row" style="justify-content:space-between"><h2>🟢 Live</h2><span class="pill" style="color:${liveState==="verbunden"?"var(--good)":"var(--warn)"}">${esc(liveState)}</span></div>
     <span class="sub" style="margin-top:-6px">${isLiveDirty()?"⏳ Dein neuer Stand wird gesendet …":liveSentAt?`✓ Dein Stand gesendet ${esc(liveAgo(liveSentAt))}`:""}</span>
-    ${n ? `<div>${liveRowsHtml()}</div>` : `<p class="sub" style="margin:0;font-size:15px">Noch niemand verbunden. Schick deinem Partner den Live-Link.</p>`}
-    <button class="wa-btn" id="lvWa" style="justify-content:center">Partner per WhatsApp einladen</button>
+    ${n ? `<div>${liveRowsHtml()}</div>` : `<p class="sub" style="margin:0;font-size:15px">Noch niemand verbunden. Tippe auf „Partner verbinden“ und lass deinen Partner den Code in seiner App eingeben.</p>`}
+    <button class="btn primary" id="lvPair">🔑 Partner verbinden (Code anzeigen)</button>
+    <button class="wa-btn" id="lvWa" style="justify-content:center;opacity:.85">Oder per WhatsApp-Link einladen</button>
+    <button class="btn ghost" id="lvCode" style="font-size:14px">🔑 Ich habe einen Code von meinem Partner</button>
     <div class="row"><button class="btn grow" id="lvCopy">Live-Link kopieren</button><button class="btn danger grow" id="lvLeave">Live beenden</button></div>
     <div class="chips"><button type="button" id="lvW" aria-pressed="${settings.liveWeight!==false}">⚖️ Mein aktuelles Gewicht live zeigen</button></div>
     <p class="sub" style="margin:0">Jeder in der Gruppe sieht alle anderen – mit Gewicht, Dosis und Erfolgen. Weitere Schalter unten bei „Was wird geteilt?“.</p>
@@ -2436,7 +2439,9 @@ function liveCardHtml(){
 }
 function bindLiveCard(){
   const on = (id, fn) => { const el = $(id); if (el) el.onclick = fn; };
-  on("#lvNew", async()=>{ await liveJoin(newLiveCode()); render(); });
+  on("#lvNew", async()=>{ await liveJoin(newLiveCode()); render(); showPairCode(); });
+  on("#lvPair", showPairCode);
+  on("#lvCode", enterPairCode);
   on("#lvEnter", ()=> openDlg("Live-Link einfügen", `<div class="stack"><textarea id="lvText" placeholder="https://…#live=…"></textarea><div id="lvMsg" class="sub"></div></div>`,
     [{label:"Abbrechen", onclick:closeDlg},{label:"Verbinden", cls:"primary", onclick:async()=>{ const m = String($("#lvText").value).match(/(?:live=)?([A-Za-z0-9_\-]{20,})/); if(!m){ $("#lvMsg").textContent="Kein gültiger Live-Link."; return; } closeDlg(); await liveJoin(m[1]); render(); }}]));
   const inviteText = () => `${settings.shareName?settings.shareName+" lädt":"Ich lade"} dich ein, unseren Fortschritt im Peptide Guru Tracker live zu teilen 💪\n\n${liveLink()}\n\nLink öffnen und auf „Live verbinden“ tippen. Nutzt du die App vom Home-Bildschirm: Link kopieren und in der App unter Teilen → „Ich habe einen Live-Link“ einfügen.`;
@@ -2444,6 +2449,56 @@ function bindLiveCard(){
   on("#lvCopy", ()=> copyText(inviteText()));
   on("#lvW", ()=>{ settings.liveWeight = settings.liveWeight===false; saveSettings(); render(); });
   on("#lvLeave", ()=> confirmDlg("Live beenden?", "Du verlässt die Live-Gruppe. Deine Einträge bleiben auf deinem Handy.", "Beenden", async()=>{ await liveLeave(); render(); }));
+}
+/* ---------- Kopplung per Kurz-Code (direkt in der App, ohne Link) ----------
+   Der lange Live-Schlüssel wird mit dem Kurz-Code verschlüsselt 30 Min. abgelegt und beim Einlösen gelöscht. */
+const PAIR_ABC = "ABCDEFGHJKMNPQRSTUVWXYZ23456789";
+const pairFmt = c => c.slice(0,4)+"-"+c.slice(4);
+const pairClean = c => String(c||"").toUpperCase().replace(/[^A-Z0-9]/g,"").replace(/O/g,"0").replace(/I|L/g,"1");
+function newPairCode(){ const r = crypto.getRandomValues(new Uint8Array(8)); return [...r].map(x=>PAIR_ABC[x % PAIR_ABC.length]).join(""); }
+async function showPairCode(){
+  if (!liveOn()) return;
+  openDlg("Partner verbinden", `<div class="stack" style="text-align:center"><div class="empty">Code wird erstellt …</div></div>`, [{label:"Schließen", onclick:closeDlg}]);
+  try {
+    const sc = newPairCode(), k = await liveKeys("pair:"+sc);
+    const body = await liveEncrypt({c:settings.liveCode, n:settings.shareName||""}, k.key);
+    const r = await fetch(`${LIVE_DB}/rooms/${k.rid}/pair.json`, {method:"PUT", body:JSON.stringify(body), cache:"no-store"});
+    if (!r.ok) throw new Error("HTTP "+r.status);
+    openDlg("Partner verbinden", `<div class="stack" style="text-align:center;gap:14px">
+      <p class="sub" style="margin:0;font-size:15px">Dein Partner öffnet <b>seine Peptide-Guru-App</b> → oben <b>👥</b> → <b>„🔑 Ich habe einen Code“</b> und tippt ein:</p>
+      <div class="num" style="font-family:var(--font-display,inherit);font-size:46px;font-weight:800;letter-spacing:.08em;user-select:all">${pairFmt(sc)}</div>
+      <p class="sub" style="margin:0">Gilt 30 Minuten und nur einmal.</p></div>`,
+      [{label:"Fertig", cls:"primary", onclick:()=>{ closeDlg(); liveFetch(); }}]);
+  } catch(err){
+    openDlg("Partner verbinden", `<div class="empty">Code konnte nicht erstellt werden. Bitte Internet prüfen.</div>`, [{label:"OK", onclick:closeDlg}]);
+  }
+}
+function enterPairCode(){
+  if (!LIVE_DB) return;
+  openDlg("Code eingeben", `<div class="stack">
+    <p class="sub" style="margin:0">Den Code zeigt dein Partner in seiner App unter 👥 → „Partner verbinden“.</p>
+    <label class="f" for="pcName">Dein Name<input type="text" id="pcName" maxlength="30" value="${esc(settings.shareName||"")}" placeholder="z. B. Schatz"></label>
+    <input type="text" id="pcCode" inputmode="text" autocapitalize="characters" autocomplete="off" spellcheck="false" maxlength="9" placeholder="XXXX-XXXX" style="font-size:28px;text-align:center;letter-spacing:.1em;font-weight:800">
+    <div id="pcMsg" class="sub" style="color:var(--warn)"></div></div>`,
+    [{label:"Abbrechen", onclick:closeDlg},{label:"Verbinden", cls:"primary", onclick:async()=>{
+      const msg = $("#pcMsg"), sc = pairClean($("#pcCode").value);
+      if (sc.length!==8){ msg.textContent = "Der Code hat 8 Zeichen."; return; }
+      msg.style.color = ""; msg.textContent = "Verbinde …";
+      try {
+        const k = await liveKeys("pair:"+sc);
+        const r = await fetch(`${LIVE_DB}/rooms/${k.rid}/pair.json`, {cache:"no-store"});
+        if (!r.ok) throw new Error("net");
+        const rec = await r.json();
+        if (!rec || !rec.ct) throw new Error("Code nicht gefunden. Bitte nachschauen oder einen neuen Code erstellen lassen.");
+        if (Date.now() - (+rec.t||0) > 30*60000) throw new Error("Der Code ist abgelaufen. Bitte einen neuen erstellen lassen.");
+        let d; try { d = await liveDecrypt(rec, k.key); } catch(_){ throw new Error("Code falsch."); }
+        if (!d || !/^[A-Za-z0-9_\-]{20,}$/.test(d.c||"")) throw new Error("Code ungültig.");
+        fetch(`${LIVE_DB}/rooms/${k.rid}/pair.json`, {method:"DELETE"}).catch(()=>{});
+        settings.shareName = $("#pcName").value.trim().slice(0,30); saveSettings();
+        closeDlg(); await liveJoin(d.c); location.hash = "#share"; render();
+      } catch(err){ msg.style.color = "var(--warn)"; msg.textContent = err.message==="net" ? "Keine Verbindung. Bitte Internet prüfen." : err.message; }
+    }}]);
+  setTimeout(()=>{ const i = $("#pcCode"); if (i){ i.addEventListener("input", ()=>{ const c = pairClean(i.value).slice(0,8); i.value = c.length>4 ? pairFmt(c) : c; }); } }, 0);
 }
 function viewLiveJoin(v, code){
   if (!/^[A-Za-z0-9_\-]{20,}$/.test(code)){ v.innerHTML = `<div class="card"><div class="empty">Ungültiger Live-Link.</div></div>`; return; }

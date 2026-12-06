@@ -163,6 +163,57 @@ details summary{cursor:pointer;font-weight:600;min-height:32px}
 .ptr svg{width:22px;height:22px}
 .ptr.spin svg{animation:ptrspin .8s linear infinite}
 @keyframes ptrspin{to{transform:rotate(360deg)}}
+/* ---------- Motivations-Popups ---------- */
+.cel{position:fixed;inset:0;z-index:60;display:grid;place-items:center;padding:20px;background:rgba(2,6,14,.74);-webkit-backdrop-filter:blur(5px);backdrop-filter:blur(5px);animation:celFade .25s ease both;color:#eef4ff;font-family:var(--font-body,Figtree,system-ui,sans-serif)}
+.cel.sheet{place-items:end center;padding:0;background:rgba(2,6,14,.55)}
+.cel.full{background:radial-gradient(110% 70% at 50% 30%,#1d4fae 0%,#0a1a3f 45%,#03060d 100%)}
+.cel .fx{position:absolute;inset:0;overflow:hidden;pointer-events:none}
+.cel .fx i{position:absolute;top:-20px;border-radius:2px;animation:celFall linear forwards}
+.cel .cc{position:relative;width:min(340px,100%);padding:28px 24px 22px;border-radius:26px;background:linear-gradient(180deg,#13264a,#0a1428);border:1px solid #2a4a80;box-shadow:0 0 60px -10px rgba(47,140,255,.7);text-align:center;animation:celPop .45s cubic-bezier(.2,1.4,.4,1) both}
+.cel.sheet .cc{width:100%;max-width:560px;border-radius:28px 28px 0 0;text-align:left;padding:22px 22px calc(28px + env(safe-area-inset-bottom));animation:celUp .4s cubic-bezier(.2,1.2,.4,1) both}
+.cel.full .cc{background:none;border:0;box-shadow:none;width:100%;padding:0}
+.cel .em{font-size:64px;line-height:1}
+.cel .ttl{font-family:var(--font-display,'Saira Condensed',sans-serif);font-weight:800;font-size:32px;line-height:1.05;letter-spacing:.02em;text-transform:uppercase;margin-top:8px}
+.cel .big{white-space:nowrap;font-family:var(--font-display,'Saira Condensed',sans-serif);font-weight:800;font-size:min(72px,17vw);line-height:1;margin-top:10px;background:linear-gradient(#fff,#9fd8ff);-webkit-background-clip:text;background-clip:text;color:transparent}
+.cel .sm{color:#9fb0cc;font-size:15px;margin-top:6px;line-height:1.4}
+.cel .sm b{color:#fff}
+.cel .msg{font-size:17px;margin-top:8px;line-height:1.4}
+.cel .pill2{display:inline-block;margin-top:10px;padding:5px 14px;border-radius:99px;font-weight:800;letter-spacing:.1em;font-size:12px;background:#5fd4ff22;border:1px solid #5fd4ff66;color:#9fe6ff}
+.cel .go{margin-top:22px;width:100%;height:52px;border-radius:16px;border:0;background:linear-gradient(180deg,#3b9bff,#1f6fe0);color:#fff;font:700 17px var(--font-body,Figtree,sans-serif);box-shadow:0 8px 24px -8px #2f8cff;cursor:pointer}
+.cel .g2{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-top:16px;text-align:left}
+.cel .g2>div{background:#0a1428;border:1px solid #1a2842;border-radius:14px;padding:10px 12px}
+.cel .g2 small{display:block;color:#8fa0bd;font-size:11px;font-weight:700;letter-spacing:.06em}
+.cel .g2 b{font-size:20px}
+.cel .bar2{height:12px;border-radius:9px;background:#1a2842;margin-top:6px;overflow:hidden}
+.cel .bar2 i{display:block;height:100%;border-radius:9px;background:linear-gradient(90deg,#2f8cff,#7cf29a);box-shadow:0 0 14px #7cf29a;animation:celBar 1.2s .3s ease both}
+.cel .chips2{display:flex;gap:8px;flex-wrap:wrap;margin-top:12px}
+.cel .chips2 span{padding:6px 12px;border-radius:99px;background:#2f8cff22;border:1px solid #2f8cff66;font-weight:700;font-size:14px}
+.cel.gold .cc{background:radial-gradient(120% 80% at 50% 0%,#3a2a05,#120d02 70%);border-color:#8a6a1a;box-shadow:0 0 70px -10px rgba(255,190,40,.7)}
+.cel.gold .big{background-image:linear-gradient(#fff6cf,#ffc93c)}
+.cel.gold .go{background:linear-gradient(180deg,#ffd34d,#f0a500);color:#2a1d00;box-shadow:0 8px 24px -8px #ffb020}
+.cel.gold .pill2{background:#ffd34d22;border-color:#ffd34d77;color:#ffd34d}
+.cel.purple .cc{background:radial-gradient(120% 80% at 50% 0%,#2d1658,#0d0820 70%);border-color:#6a44b8;box-shadow:0 0 70px -10px rgba(180,140,255,.7)}
+.cel.purple .big{background-image:linear-gradient(#fff,#d4bcff)}
+.cel.purple .go{background:linear-gradient(180deg,#9b6bff,#6c3ee0)}
+.cel.green .cc{border-color:#1f6b45;box-shadow:0 0 60px -10px rgba(124,242,154,.6)}
+.cel.green .big{background-image:linear-gradient(#fff,#a8ffc0)}
+.cel.red .cc{background:radial-gradient(120% 80% at 50% 0%,#4a1430,#14060d 70%);border-color:#a8386a;box-shadow:0 0 70px -10px rgba(255,92,138,.6)}
+.cel.red .big{background-image:linear-gradient(#fff,#ffb3c9)}
+.cel.red .go{background:linear-gradient(180deg,#ff6b97,#e0336a)}
+.cel .ring{width:150px;height:150px;margin:6px auto 0;border-radius:50%;display:grid;place-items:center;background:conic-gradient(#7cf29a calc(var(--p)*1%),#1a2842 0);box-shadow:0 0 30px -4px #7cf29a88;animation:celPop .6s .15s cubic-bezier(.2,1.4,.4,1) both}
+.cel .ring>div{width:124px;height:124px;border-radius:50%;background:#0a1428;display:grid;place-items:center;align-content:center}
+.cel .ring b{font-family:var(--font-display,'Saira Condensed',sans-serif);font-size:42px;line-height:1}
+.cel .ring small{color:#8fa0bd;font-size:12px}
+.cel .medal{width:120px;height:120px;margin:0 auto;border-radius:50%;display:grid;place-items:center;font-size:62px;background:radial-gradient(circle at 35% 30%,#fff3b0,#ffc93c 45%,#b07800);box-shadow:0 0 34px #ffc93c,inset 0 -6px 12px #0004;animation:celSpin 1s ease both}
+.cel .bubble{background:#1b3564;border-radius:4px 18px 18px 18px;padding:14px 16px;font-size:16px;line-height:1.45}
+@keyframes celFade{from{opacity:0}}
+@keyframes celPop{from{opacity:0;transform:scale(.7)}}
+@keyframes celUp{from{transform:translateY(100%)}}
+@keyframes celFall{to{transform:translate3d(var(--dx),110vh,0) rotate(var(--r))}}
+@keyframes celBar{from{width:0}}
+@keyframes celSpin{from{transform:rotateY(540deg) scale(.4);opacity:0}}
+@keyframes celFloat{0%,100%{transform:translateY(0)}50%{transform:translateY(-8px)}}
+
 @media (prefers-reduced-motion: reduce){*{transition:none !important;animation:none !important}}
 </style>
 </head>
@@ -366,6 +417,7 @@ function lsSave(){
 }
 async function saveEntry(e){
   const i = entries.findIndex(x=>x.id===e.id);
+  if (i<0 && e.weight!=null){ const before = weights(); setTimeout(()=>{ try { celebrate(e, before); } catch(_){} }, 450); }
   if (i>=0) entries[i]=e; else entries.push(e);
   if (mode!=="db") lsSave();
   outboxPut(e);
@@ -2591,6 +2643,118 @@ function viewLive(v, id){
 })();
 let ptrBase = 0;
 fetch("index.html", {cache:"no-store"}).then(r=>r.ok?r.text():"").then(t=>{ ptrBase = t.length; }).catch(()=>{});
+/* ---------- Motivations-Popups: 10 Designs, wechseln sich der Reihe nach ab ---------- */
+const CEL_KEY = "retatracker.cel.next";
+const pick = a => a[Math.floor(Math.random()*a.length)];
+const kg = (x,d=1) => fmt(x,d)+" kg";
+function celData(e, before){
+  const prevs = before.filter(x=>x.id!==e.id && x.date<=e.date);
+  const prev = prevs[prevs.length-1];
+  if (!prev || !(e.weight < prev.weight)) return null;
+  if (before.some(x=>x.id!==e.id && x.date>e.date)) return null;     // nur neuester Eintrag
+  const s = stats(), first = s.first;
+  const d = {now:e.weight, prev:prev.weight, drop:prev.weight-e.weight, first:first?first.weight:e.weight};
+  d.lost = d.first - d.now; d.lostBefore = d.first - d.prev;
+  d.pct = d.first ? d.lost/d.first*100 : 0;
+  d.lowest = before.filter(x=>x.id!==e.id).every(x=>x.weight>e.weight);
+  d.days = first ? Math.max(1, Math.round((new Date(e.date)-new Date(first.date))/DAY)) : 1;
+  d.weeks = d.days/7; d.perWeek = d.weeks>=1 ? d.lost/d.weeks : null;
+  const steps = [1,2,3,5,7.5,10,12.5,15,17.5,20,25,30,35,40,45,50];
+  d.mile = steps.filter(k=>d.lostBefore<k && d.lost>=k).pop() || null;
+  d.next = steps.find(k=>d.lost<k) || null;
+  d.pmile = [5,10,15,20,25,30].filter(k=>d.lostBefore/d.first*100<k && d.pct>=k).pop() || null;
+  const g = settings.goalWeight;
+  if (g && d.first>g){ d.goal=g; d.goalPct=Math.max(0,Math.min(100,Math.round(d.lost/(d.first-g)*100))); d.toGoal=Math.max(0,d.now-g); d.goalHit = d.now<=g && d.prev>g; }
+  if (settings.heightCm){ const h=settings.heightCm/100; d.bmi=d.now/(h*h); const bp=d.prev/(h*h); d.bmiMile=[35,30,25].filter(k=>bp>=k && d.bmi<k).pop()||null; }
+  const lm = (typeof liveList==="function") ? liveList().find(m=>(liveTags[m.id]||"Partner")==="Partner") : null;
+  if (lm){ try { const p = livePayload(lm); if (p.l!=null){ d.partner = lm.n||"dein Partner"; d.together = d.lost + p.l; } } catch(_){} }
+  d.name = settings.shareName ? settings.shareName.split(/\s+/)[0] : "";
+  return d;
+}
+function celHead(d){
+  if (d.goalHit) return "Ziel erreicht! 🎯";
+  if (d.mile) return `−${fmt(d.mile, d.mile%1?1:0)} kg geschafft!`;
+  if (d.pmile) return `−${d.pmile} % geschafft!`;
+  if (d.bmiMile) return `BMI unter ${d.bmiMile}!`;
+  if (d.lowest) return "Neues Tiefstgewicht!";
+  return pick(["Herzlichen Glückwunsch!","Wieder runter!","Stark gemacht!","Weiter so!","Super Fortschritt!"]);
+}
+const celPraise = () => pick(["Du kannst richtig stolz auf dich sein. 🎊","Jeder Schritt zählt – und du gehst ihn! 💪","Deine Disziplin zahlt sich aus. 🔥","Genau so geht's weiter! 🚀","Das hast du dir verdient. 🎉","Bleib dran – es lohnt sich! ✨"]);
+const celBtn = () => pick(["Weiter so! 💪","Juhu! 🎉","Danke! 😊","Auf geht's! 🚀","Yes! 🙌"]);
+function celConfetti(host, n, colors){
+  const fx = document.createElement("div"); fx.className = "fx";
+  for (let i=0;i<n;i++){
+    const c = document.createElement("i"), w = 6+Math.random()*8;
+    c.style.cssText = `left:${Math.random()*100}%;width:${w}px;height:${w*.45+4}px;background:${colors[i%colors.length]};border-radius:${Math.random()<.3?"50%":"2px"};--dx:${(Math.random()-.5)*160}px;--r:${(Math.random()*4-2)*360}deg;animation-duration:${2.2+Math.random()*2.6}s;animation-delay:${Math.random()*1.4}s`;
+    fx.appendChild(c);
+  }
+  host.prepend(fx);
+}
+const CEL_C = ["#5fd4ff","#2f8cff","#ffd34d","#ff5c8a","#7cf29a","#b48cff"];
+const CEL_GOLD = ["#ffd34d","#ffb020","#fff2b0","#ffe27a"];
+const CEL_DESIGNS = [
+  // 1 Konfetti-Klassiker
+  d => ({conf:CEL_C, html:`<div class="cc"><div class="em">🎉</div><div class="ttl">${esc(celHead(d))}</div><div class="sm">${d.name?esc(d.name)+", du":"Du"} hast wieder abgenommen 🎊</div>
+    <div class="big">−${kg(d.drop)}</div><div class="sm">seit der letzten Messung · jetzt <b>${kg(d.now)}</b></div><button class="go">${celBtn()}</button></div>`}),
+  // 2 Goldener Pokal
+  d => ({cls:"gold", conf:CEL_GOLD, html:`<div class="cc"><div class="em" style="font-size:76px;filter:drop-shadow(0 0 18px #ffc93c);animation:celFloat 2s ease-in-out infinite">🏆</div><div class="pill2">${d.mile||d.pmile?"MEILENSTEIN ERREICHT":"POKAL VERDIENT"}</div>
+    <div class="big">−${kg(d.lost)}</div><div class="msg">${esc(celHead(d))} ${celPraise()}</div>
+    ${d.next?`<div class="sm" style="color:#c9b98a">Nächster Meilenstein: −${fmt(d.next,d.next%1?1:0)} kg · noch ${kg(d.next-d.lost)}</div>`:""}<button class="go">Pokal einsammeln 🏆</button></div>`}),
+  // 3 Vorher → Nachher
+  d => ({cls:"green", conf:CEL_C, html:`<div class="cc" style="text-align:left"><div style="display:flex;gap:10px;align-items:center"><span style="font-size:30px">📉</span><div><div style="font-weight:800;color:#7cf29a;letter-spacing:.08em;font-size:12px">${d.lowest?"NEUES TIEFSTGEWICHT":"WIEDER LEICHTER"}</div><div class="ttl" style="margin:0;font-size:28px">${esc(celHead(d))}</div></div></div>
+    <div style="display:flex;justify-content:space-between;align-items:flex-end;margin-top:16px"><div><div class="sm">vorher</div><div style="font-family:var(--font-display,sans-serif);font-size:34px;font-weight:700;color:#8fa0bd;text-decoration:line-through">${fmt(d.prev)}</div></div><div style="font-size:26px;color:#5fd4ff;padding-bottom:8px">➜</div><div style="text-align:right"><div style="color:#7cf29a;font-size:13px;font-weight:700">jetzt</div><div style="font-family:var(--font-display,sans-serif);font-size:56px;font-weight:800;line-height:1">${fmt(d.now)}<span style="font-size:22px"> kg</span></div></div></div>
+    ${d.goal?`<div style="margin-top:14px;display:flex;justify-content:space-between;font-size:14px"><span class="sm" style="margin:0">Ziel ${kg(d.goal)}</span><b>${d.goalPct} % geschafft</b></div><div class="bar2"><i style="width:${d.goalPct}%"></i></div>`:""}
+    <div class="g2"><div><small>SEIT START</small><b style="color:#7cf29a">−${kg(d.lost)}</b></div><div><small>${d.goal?"NOCH BIS ZIEL":"IN PROZENT"}</small><b>${d.goal?kg(d.toGoal):"−"+fmt(d.pct)+" %"}</b></div></div><button class="go">${celBtn()}</button></div>`}),
+  // 4 Coach-Nachricht (von unten)
+  d => ({cls:"sheet", conf:CEL_C, html:`<div class="cc"><div style="width:44px;height:5px;border-radius:9px;background:#3a4c6e;margin:0 auto 16px"></div><div style="display:flex;gap:14px;align-items:flex-start">
+    <img src="icon-192.png" alt="" style="width:62px;height:62px;border-radius:50%;border:2px solid #5fd4ff;box-shadow:0 0 18px #2f8cff;flex:none">
+    <div class="bubble"><b style="font-family:var(--font-display,sans-serif);font-size:23px">${pick(["BOOM! 💥","YES! 🙌","WOW! 🤩","STARK! 💪"])} ${esc(celHead(d))}</b><br><span style="color:#cfe0ff">−${kg(d.drop)} seit dem letzten Wiegen. Du bist jetzt bei <b style="color:#fff">${kg(d.now)}</b>${d.lowest?" – so leicht warst du seit Start noch nie!":"."} ${celPraise()}</span></div></div>
+    <div class="chips2" style="margin-left:76px"><span>🏆 −${kg(d.lost)} gesamt</span>${d.pct>=1?`<span>⭐ −${fmt(d.pct)} %</span>`:""}</div><button class="go">${celBtn()}</button></div>`}),
+  // 5 Großes Feuerwerk (Vollbild)
+  d => ({cls:"full", conf:CEL_C, n:150, html:`<div class="cc"><div style="font-size:30px">🎊 🎉 🎊</div><div class="ttl" style="font-size:min(40px,9.5vw);text-shadow:0 0 30px #2f8cff">${esc(celHead(d))}</div>
+    <div class="big" style="font-size:min(80px,18vw);filter:drop-shadow(0 0 22px #2f8cffaa)">−${kg(d.lost)}</div><div class="msg" style="color:#cfe0ff">seit Start · ${celPraise()}</div>
+    <div style="display:flex;justify-content:center;gap:22px;margin-top:20px"><div><b style="font-size:24px">${fmt(d.now)}</b><div class="sm" style="margin:0">kg jetzt</div></div><div><b style="font-size:24px">−${fmt(d.pct)} %</b><div class="sm" style="margin:0">seit Start</div></div><div><b style="font-size:24px">${fmt(d.weeks,0)}</b><div class="sm" style="margin:0">Wochen</div></div></div>
+    <button class="go" style="background:#fff;color:#0a1a3f;font-weight:800;box-shadow:0 0 30px #5fd4ff">${celBtn()}</button></div>`}),
+  // 6 Lila Stern (Prozent)
+  d => ({cls:"purple", conf:["#b48cff","#d4bcff","#ffd34d","#ffffff"], html:`<div class="cc"><div class="em" style="font-size:80px;filter:drop-shadow(0 0 20px #b48cff);animation:celFloat 2.2s ease-in-out infinite">⭐</div><div class="ttl">${esc(d.pmile?celHead(d):"Ein Stern für dich!")}</div>
+    <div class="big">−${fmt(d.pct)} %</div><div class="sm">deines Startgewichts sind schon weg · <b>−${kg(d.lost)}</b></div><div class="msg">${celPraise()}</div><button class="go">${celBtn()}</button></div>`}),
+  // 7 Rakete (Tempo)
+  d => ({conf:CEL_C, html:`<div class="cc"><div class="em" style="font-size:72px;animation:celFloat 1.6s ease-in-out infinite">🚀</div><div class="ttl">${esc(celHead(d))}</div><div class="pill2">DU BIST AUF KURS</div>
+    <div class="big">${d.perWeek!=null?"−"+fmt(d.perWeek,2):"−"+fmt(d.drop)}</div><div class="sm">${d.perWeek!=null?"kg pro Woche im Schnitt":"kg seit der letzten Messung"} · jetzt <b>${kg(d.now)}</b></div>
+    ${d.goal&&d.perWeek>0?`<div class="msg">Bei dem Tempo erreichst du dein Ziel in ca. <b>${Math.max(1,Math.ceil(d.toGoal/d.perWeek))} Wochen</b>. 🏁</div>`:`<div class="msg">${celPraise()}</div>`}<button class="go">Volle Kraft voraus 🚀</button></div>`}),
+  // 8 Goldmedaille
+  d => ({cls:"gold", conf:CEL_GOLD, html:`<div class="cc"><div class="medal">🥇</div><div class="ttl" style="margin-top:14px">${esc(celHead(d))}</div>
+    <div class="msg">${d.name?esc(d.name)+", das":"Das"} ist eine Medaille wert!</div><div class="big" style="font-size:60px">−${kg(d.drop)}</div><div class="sm" style="color:#c9b98a">heute · insgesamt <b style="color:#fff6cf">−${kg(d.lost)}</b> in ${d.days} Tagen</div><button class="go">Medaille holen 🥇</button></div>`}),
+  // 9 Herz – Partner / Selbstliebe
+  d => ({cls:"red", conf:["#ff5c8a","#ff9ab7","#ffffff","#ffd34d"], html:`<div class="cc"><div class="em" style="font-size:72px;animation:celFloat 1.4s ease-in-out infinite">${d.partner?"💞":"❤️"}</div><div class="ttl">${esc(celHead(d))}</div>
+    ${d.partner?`<div class="sm">Zusammen mit ${esc(d.partner)} habt ihr schon</div><div class="big">−${kg(d.together)}</div><div class="msg">Ihr seid ein starkes Team! 👫</div>`
+      :`<div class="big">−${kg(d.drop)}</div><div class="msg">Dein Körper sagt danke. ${celPraise()}</div>`}<button class="go">${d.partner?"❤️ Gemeinsam weiter":celBtn()}</button></div>`}),
+  // 10 Zielflagge mit Ring
+  d => ({cls:"green", conf:CEL_C, html:`<div class="cc"><div class="ttl" style="margin-top:0">🏁 ${esc(celHead(d))}</div>
+    ${d.goal?`<div class="ring" style="--p:${d.goalPct}"><div><b>${d.goalPct}%</b><small>vom Ziel</small></div></div><div class="msg">Noch <b>${kg(d.toGoal)}</b> bis ${kg(d.goal)} – du schaffst das!</div>`
+      :`<div class="ring" style="--p:${Math.min(100,d.pct*5)}"><div><b>−${fmt(d.lost,1)}</b><small>kg seit Start</small></div></div><div class="msg">${celPraise()}</div><div class="sm">Tipp: Trag unter Tools ein Zielgewicht ein. 🎯</div>`}
+    <div class="sm">heute −${kg(d.drop)} · jetzt <b>${kg(d.now)}</b></div><button class="go">${celBtn()}</button></div>`}),
+];
+function celebrate(e, before){
+  let d; try { d = celData(e, before); } catch(_){ return; }
+  if (!d) return;
+  let i = 0; try { i = (parseInt(localStorage.getItem(CEL_KEY)||"0",10)||0) % CEL_DESIGNS.length; localStorage.setItem(CEL_KEY, String((i+1) % CEL_DESIGNS.length)); } catch(_){}
+  if (d.goalHit || d.mile>=5) i = [1,4,7][Math.floor(Math.random()*3)];          // große Meilensteine: Pokal, Feuerwerk oder Medaille
+  showCel(i, d);
+}
+function showCel(i, d){
+  const t = CEL_DESIGNS[i](d);
+  document.querySelectorAll(".cel").forEach(x=>x.remove());
+  const o = document.createElement("div"); o.className = "cel "+(t.cls||""); o.setAttribute("role","dialog"); o.setAttribute("aria-modal","true");
+  o.innerHTML = t.html;
+  celConfetti(o, t.n||90, t.conf||CEL_C);
+  const close = () => { o.style.transition="opacity .2s"; o.style.opacity="0"; setTimeout(()=>o.remove(), 200); };
+  o.addEventListener("click", ev=>{ if (ev.target===o || ev.target.closest(".go")) close(); });
+  document.body.appendChild(o);
+  try { navigator.vibrate && navigator.vibrate([30,40,60]); } catch(_){}
+}
+window.__celTest = (i)=>showCel(i, {now:90.5, prev:91.3, drop:0.8, first:108.8, lost:18.3, lostBefore:17.5, pct:16.8, lowest:true, days:239, weeks:34.1, perWeek:0.54, mile:null, next:20, pmile:null, goal:85, goalPct:77, toGoal:5.5, partner:"Schatz", together:27.1, name:"", bmiMile:null});
+
 connect();
 })();
 </script>

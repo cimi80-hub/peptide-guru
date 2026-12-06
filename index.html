@@ -805,6 +805,7 @@ function viewHome(v){
       <div class="row" style="justify-content:space-between"><h2>Gewichtsverlauf</h2><a href="#charts" class="sub">Details</a></div>
       <div class="chart">${wl.length>1 ? lineChart(wl.map(e=>({t:e.date,y:e.weight})), {unit:"kg", h:150}) : '<div class="empty">Ab zwei Messungen erscheint hier die Kurve.</div>'}</div>
     </div>
+    <div class="row"><button class="btn primary grow" id="scaleBtn" style="height:52px;font-size:16px">⚖️ Von Waage übernehmen</button><button class="btn ghost" id="scaleHelpBtn" aria-label="Waage einrichten" style="width:52px;height:52px;padding:0">?</button></div>
     ${shareHomeCard(s)}
     <div class="card stack">
       <div class="row" style="justify-content:space-between"><h2>Letzte Einträge</h2><a href="#history" class="sub">Alle</a></div>
@@ -812,6 +813,8 @@ function viewHome(v){
     </div>
   </div>`;
   bindEntryRows(v);
+  $("#scaleBtn").onclick = scaleImport;
+  $("#scaleHelpBtn").onclick = scaleHelp;
   const as = $("#addStart");
   if (as) as.onclick = ()=>{ as.disabled = true; saveEntry(normalize({id:"start-gewicht", type:"measure", date:new Date(2026,3,11,8,0).toISOString(), weight:108.8, notes:"Startgewicht"})); };
 }
@@ -2755,6 +2758,80 @@ function showCel(i, d){
   try { navigator.vibrate && navigator.vibrate([30,40,60]); } catch(_){}
 }
 window.__celTest = (i)=>showCel(i, {now:90.5, prev:91.3, drop:0.8, first:108.8, lost:18.3, lostBefore:17.5, pct:16.8, lowest:true, days:239, weeks:34.1, perWeek:0.54, mile:null, next:20, pmile:null, goal:85, goalPct:77, toGoal:5.5, partner:"Schatz", together:27.1, name:"", bmiMile:null});
+
+/* ---------- Waage (Renpho → Apple Health → Kurzbefehl → Zwischenablage → App) ---------- */
+const DE_MON = {jan:0,"jän":0,feb:1,"mär":2,mar:2,"mrz":2,apr:3,mai:4,may:4,jun:5,jul:6,aug:7,sep:8,okt:9,oct:9,nov:10,dez:11,dec:11};
+function parseScaleDate(t){
+  let m = t.match(/(\d{4})-(\d{2})-(\d{2})[T ](\d{1,2}):(\d{2})(?::(\d{2}))?(Z|[+-]\d{2}:?\d{2})?/);
+  if (m){ const d = new Date(m[7] ? m[0].replace(" ","T") : `${m[1]}-${m[2]}-${m[3]}T${m[4].padStart(2,"0")}:${m[5]}:${m[6]||"00"}`); if (!isNaN(d)) return d; }
+  m = t.match(/(\d{1,2})\.(\d{1,2})\.(\d{2,4})(?:[^\d]{1,6}(\d{1,2}):(\d{2}))?/);
+  if (m){ const y = +m[3] < 100 ? 2000 + +m[3] : +m[3]; return new Date(y, +m[2]-1, +m[1], +(m[4]||12), +(m[5]||0)); }
+  m = t.toLowerCase().match(/(\d{1,2})\.?\s*([a-zäé]{3})[a-zä]*\.?\s*(\d{4})(?:[^\d]{1,8}(\d{1,2}):(\d{2}))?/);
+  if (m && DE_MON[m[2]]!=null) return new Date(+m[3], DE_MON[m[2]], +m[1], +(m[4]||12), +(m[5]||0));
+  return null;
+}
+function parseScale(text){
+  const t = String(text||"").replace(/ | /g," ").trim();
+  if (!t || t.length > 400) return null;
+  const date = parseScaleDate(t);
+  // Datum/Uhrzeit entfernen, dann erste plausible Gewichtszahl suchen
+  let rest = t.replace(/\d{4}-\d{2}-\d{2}[T ][\d:.+\-Z]+/g," ").replace(/\d{1,2}\.\d{1,2}\.\d{2,4}/g," ").replace(/\d{1,2}:\d{2}(:\d{2})?/g," ");
+  const lb = /\b(lb|lbs|pfund)\b/i.test(t);
+  const nums = (rest.match(/\d+(?:[.,]\d+)?/g)||[]).map(x=>parseFloat(x.replace(",",".")));
+  let w = nums.find(n => lb ? (n>=60 && n<=660) : (n>=25 && n<=300));
+  if (w==null) return null;
+  if (lb) w = w*0.45359237;
+  w = Math.round(w*100)/100;
+  const now = new Date();
+  const d = (date && !isNaN(date) && date <= new Date(now.getTime()+5*60000) && date > new Date(now.getTime()-400*DAY)) ? date : now;
+  return {weight:w, date:d, hadDate: d!==now};
+}
+async function scaleImport(){
+  let txt = "";
+  try { txt = await navigator.clipboard.readText(); }
+  catch(_){ return scaleManualPaste(); }
+  scaleConfirm(parseScale(txt), txt);
+}
+function scaleManualPaste(){
+  openDlg("⚖️ Von Waage übernehmen", `<div class="stack">
+    <p class="sub" style="margin:0">Lange in das Feld tippen → <b>Einsetzen</b>.</p>
+    <textarea id="scTxt" style="min-height:70px" placeholder="z. B. 69,95 kg"></textarea><div id="scMsg" class="sub" style="color:var(--warn)"></div></div>`,
+    [{label:"Abbrechen", onclick:closeDlg},{label:"Weiter", cls:"primary", onclick:()=>{ const v=$("#scTxt").value, r=parseScale(v); if(!r){ $("#scMsg").textContent="Kein Gewicht gefunden."; return; } scaleConfirm(r, v); }}]);
+}
+function scaleConfirm(r, raw){
+  if (!r){
+    openDlg("⚖️ Kein Gewicht gefunden", `<div class="stack"><p class="sub" style="margin:0;font-size:15px">In der Zwischenablage ist kein Gewicht. Wiege dich, warte bis die Renpho-App synchronisiert hat, starte dann den Kurzbefehl <b>„Peptide Guru Waage“</b> und tippe hier nochmal.</p></div>`,
+      [{label:"Anleitung", onclick:()=>{ closeDlg(); scaleHelp(); }},{label:"Von Hand", onclick:()=>{ closeDlg(); location.hash="#log"; }},{label:"OK", cls:"primary", onclick:closeDlg}]);
+    return;
+  }
+  const dup = entries.find(x=>x.weight!=null && Math.abs(x.weight-r.weight)<0.001 && Math.abs(new Date(x.date)-r.date) < 3*3600000);
+  const prev = weights().filter(x=>x.date < r.date.toISOString()).pop();
+  const diff = prev ? r.weight - prev.weight : null;
+  openDlg("⚖️ Gewicht übernehmen", `<div class="stack" style="text-align:center;gap:8px">
+    <div class="num" style="font-family:var(--font-display,inherit);font-size:60px;font-weight:800;line-height:1">${fmt(r.weight)}<span style="font-size:24px"> kg</span></div>
+    ${diff!=null?`<div style="font-weight:700;color:${diff<0?"var(--good)":diff>0?"var(--warn)":"inherit"}">${sign(diff)} kg zur letzten Messung</div>`:""}
+    <label class="f" for="scDate" style="text-align:left">Gemessen am<input type="datetime-local" id="scDate" value="${esc(toLocalInput(r.date))}"></label>
+    ${dup?`<div class="sub" style="color:var(--warn)">⚠️ Dieses Gewicht ist schon eingetragen (${esc(fmtDate(dup.date))} ${esc(fmtTime(dup.date))}).</div>`:""}
+  </div>`,
+  [{label:"Abbrechen", onclick:closeDlg},{label:dup?"Trotzdem speichern":"Speichern", cls:"primary", onclick:()=>{
+    const dv = $("#scDate").value;
+    const ent = normalize({id:newId(), type:"measure", date: dv ? new Date(dv).toISOString() : r.date.toISOString(), weight:r.weight, notes:"⚖️ Waage", auto:false});
+    ent.type = "measure";
+    closeDlg(); location.hash = "#home"; saveEntry(ent); toast(`${fmt(r.weight)} kg gespeichert ✓`);
+    try { navigator.clipboard.writeText(""); } catch(_){}
+  }}]);
+}
+function scaleHelp(){
+  openDlg("⚖️ Waage einrichten (einmalig)", `<div class="stack" style="font-size:15px;line-height:1.45">
+    <p style="margin:0"><b>1. Renpho → Apple Health</b><br>Health-App öffnen → oben rechts dein Profilbild → <b>Apps</b> → <b>Renpho Health</b> → <b>Alle Kategorien aktivieren</b> (mindestens „Gewicht“).</p>
+    <p style="margin:0"><b>2. Kurzbefehl anlegen</b> (App „Kurzbefehle“ → <b>+</b>)<br>
+      ① Aktion <b>„Health-Messwerte suchen“</b>: Typ <b>Gewicht</b>, Sortieren nach <b>Startdatum</b>, Reihenfolge <b>Neueste zuerst</b>, <b>Limit 1</b>.<br>
+      ② Aktion <b>„Text“</b>: tippe auf das Feld und füge über die Leiste die Variable <b>Health-Messwerte</b> ein, dann ein Leerzeichen und nochmal <b>Health-Messwerte</b> → antippen → <b>Startdatum</b>.<br>
+      ③ Aktion <b>„In Zwischenablage kopieren“</b>.<br>
+      Namen geben: <b>Peptide Guru Waage</b>. Tipp: Teilen → <b>Zum Home-Bildschirm</b>.</p>
+    <p style="margin:0"><b>3. Ab jetzt</b><br>Wiegen → Renpho-App kurz öffnen (synchronisiert) → Kurzbefehl tippen → Peptide Guru → <b>⚖️ Von Waage</b>.</p>
+  </div>`, [{label:"Alles klar", cls:"primary", onclick:closeDlg}]);
+}
 
 connect();
 })();

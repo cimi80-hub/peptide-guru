@@ -557,7 +557,7 @@ const localPubmed = {
 };
 const localDownloads = {
   async save({filename, data}){
-    const type = filename.endsWith(".csv") ? "text/csv" : "application/json";
+    const type = filename.endsWith(".csv") ? "text/csv" : filename.endsWith(".txt") ? "text/plain" : "application/json";
     const blob = data instanceof Blob ? data : new Blob([data], {type});
     try {
       const file = new File([blob], filename, {type});
@@ -922,13 +922,117 @@ function viewHistory(v){
   }
   if (month) html+="</div>";
   v.innerHTML = `<div class="stack">
+    <button class="btn primary" id="protoBtn" style="justify-content:center">📋 Protokoll mit Wochenwerten senden</button>
     <div class="seg" role="group" aria-label="Filter">
       ${[["all","Alle"],["injection","Injektionen"],["measure","Messungen"],["effects","Beschwerden"]].map(([k,l])=>`<button data-f="${k}" aria-pressed="${histFilter===k}">${l}</button>`).join("")}
     </div>
     ${list.length?html:'<div class="card empty">Keine Einträge für diesen Filter.</div>'}
   </div>`;
   v.querySelectorAll("[data-f]").forEach(b=>b.onclick=()=>{ histFilter=b.dataset.f; render(); });
+  $("#protoBtn").onclick = openProtocol;
   bindEntryRows(v);
+}
+
+/* ---------- Protokoll mit Wochenauswertung ---------- */
+let protoRange = "4";
+function weekStart(d){ const x=new Date(d); x.setHours(0,0,0,0); x.setDate(x.getDate()-((x.getDay()+6)%7)); return x; }
+function isoWeek(d){ const x=new Date(d); x.setHours(0,0,0,0); x.setDate(x.getDate()+3-((x.getDay()+6)%7)); const w1=new Date(x.getFullYear(),0,4); return 1+Math.round(((x-w1)/DAY-3+((w1.getDay()+6)%7))/7); }
+function buildProtocol(range){
+  const all = sorted();
+  if (!all.length) return "Noch keine Einträge.";
+  const now = new Date();
+  const from = range==="all" ? weekStart(all[0].date) : new Date(weekStart(now).getTime() - (Number(range)-1)*7*DAY);
+  const list = all.filter(e=>new Date(e.date)>=from);
+  const W = weights();
+  const avg = a => a.length ? a.reduce((s,x)=>s+x,0)/a.length : null;
+  const L = [];
+  L.push("📋 Peptide Guru – Protokoll");
+  L.push(`Zeitraum: ${fmtDate(from)} – ${fmtDate(now)}`);
+  L.push("");
+  // Gesamtbilanz
+  const wIn = W.filter(e=>new Date(e.date)>=from);
+  const wBefore = W.filter(e=>new Date(e.date)<from).pop();
+  const wStart = wBefore || wIn[0];
+  const wEnd = W[W.length-1];
+  L.push("📊 ÜBERSICHT");
+  if (wStart && wEnd && wStart!==wEnd){
+    const d = wEnd.weight - wStart.weight;
+    const weeks = Math.max(1, (new Date(wEnd.date)-new Date(wStart.date))/DAY/7);
+    L.push(`Gewicht: ${fmt(wStart.weight)} kg (${fmtDateShort(wStart.date)}) → ${fmt(wEnd.weight)} kg (${fmtDateShort(wEnd.date)})`);
+    L.push(`Veränderung: ${sign(d)} kg · Ø ${sign(d/weeks)} kg pro Woche`);
+  } else if (wEnd) L.push(`Gewicht aktuell: ${fmt(wEnd.weight)} kg`);
+  if (W.length>1 && W[0]!==wStart){ L.push(`Seit Beginn (${fmtDate(W[0].date)}): ${sign(wEnd.weight-W[0].weight)} kg`); }
+  if (settings.goalWeight && wEnd) L.push(`Ziel: ${fmt(settings.goalWeight)} kg · noch ${fmt(Math.max(0,wEnd.weight-settings.goalWeight))} kg`);
+  const injIn = list.filter(e=>e.type==="injection" && e.doseMg!=null);
+  if (injIn.length) L.push(`Injektionen: ${injIn.length} · gesamt ${fmt(injIn.reduce((s,e)=>s+e.doseMg,0),2)} mg · aktuelle Dosis ${fmt(injIn[injIn.length-1].doseMg,2)} mg`);
+  const wa = list.filter(e=>e.waistCircumference!=null);
+  if (wa.length>1) L.push(`Taille: ${fmt(wa[0].waistCircumference)} → ${fmt(wa[wa.length-1].waistCircumference)} cm (${sign(wa[wa.length-1].waistCircumference-wa[0].waistCircumference)} cm)`);
+  else if (wa.length) L.push(`Taille: ${fmt(wa[0].waistCircumference)} cm`);
+  L.push("");
+  // Wochenwerte
+  L.push("📅 WOCHENWERTE");
+  let prevW = wBefore ? wBefore.weight : null;
+  for (let ws=new Date(from); ws<=now; ws=new Date(ws.getTime()+7*DAY)){
+    const we = new Date(ws.getTime()+7*DAY);
+    const wk = list.filter(e=>{ const d=new Date(e.date); return d>=ws && d<we; });
+    const inj = wk.filter(e=>e.type==="injection" && e.doseMg!=null);
+    const wt = wk.filter(e=>e.weight!=null);
+    const head = `KW ${isoWeek(ws)} (${fmtDateShort(ws)}–${fmtDateShort(new Date(we.getTime()-DAY))})`;
+    if (!wk.length){ L.push(`${head}: keine Einträge`); continue; }
+    const p = [];
+    if (inj.length) p.push(`${inj.length}× Injektion, ${[...new Set(inj.map(e=>fmt(e.doseMg,2)))].join("/")} mg (Σ ${fmt(inj.reduce((s,e)=>s+e.doseMg,0),2)} mg)`);
+    if (wt.length){
+      const last = wt[wt.length-1].weight;
+      let t = `Gewicht ${fmt(last)} kg`;
+      if (wt.length>1) t += ` (Ø ${fmt(avg(wt.map(e=>e.weight)))})`;
+      if (prevW!=null) t += ` · ${sign(last-prevW)} kg zur Vorwoche`;
+      p.push(t); prevW = last;
+    }
+    const sc = [["Hunger","hunger"],["Sättigung","satiety"],["Übelkeit","nausea"],["Energie","energyLevel"]]
+      .map(([l,k])=>{ const a=avg(wk.filter(e=>e[k]!=null).map(e=>e[k])); return a==null?null:`${l} ${fmt(a,1)}`; }).filter(Boolean);
+    if (sc.length) p.push("Ø "+sc.join(", "));
+    const fx = [...new Set(wk.flatMap(e=>e.sideEffects||[]))];
+    if (fx.length) p.push("NW: "+fx.join(", "));
+    L.push(`${head}:`); p.forEach(x=>L.push("  • "+x));
+  }
+  L.push("");
+  // Einzelne Einträge
+  L.push("📝 EINTRÄGE");
+  for (const e of list.slice().reverse()){
+    const p = [`${fmtDate(e.date)} ${fmtTime(e.date)}`];
+    if (e.type==="injection") p.push(`${e.peptide||"Injektion"} ${fmt(e.doseMg,2)} mg${e.doseChange==="increase"?" (erhöht)":e.doseChange==="decrease"?" (reduziert)":""}`);
+    if (e.weight!=null) p.push(`${fmt(e.weight)} kg`);
+    if (e.waistCircumference!=null) p.push(`${fmt(e.waistCircumference)} cm Taille`);
+    if (e.site){ const st=SITES.find(x=>x.id===e.site); if(st) p.push(st.label); }
+    if (e.vial) p.push("Vial "+e.vial);
+    L.push("– "+p.join(" · "));
+    const sc=[]; if(e.hunger!=null) sc.push("Hunger "+e.hunger); if(e.satiety!=null) sc.push("Sättigung "+e.satiety); if(e.nausea!=null) sc.push("Übelkeit "+e.nausea); if(e.energyLevel!=null) sc.push("Energie "+e.energyLevel);
+    if (sc.length) L.push("   "+sc.join(" · "));
+    if (e.sideEffects && e.sideEffects.length) L.push("   Nebenwirkungen: "+e.sideEffects.join(", "));
+    if (e.notes && !e.auto) L.push("   Notiz: "+e.notes);
+  }
+  L.push("");
+  L.push("Erstellt mit Peptide Guru · "+fmtDate(now));
+  return L.join("\n");
+}
+function openProtocol(){
+  const ranges = [["1","Diese Woche"],["4","4 Wochen"],["12","12 Wochen"],["all","Alles"]];
+  openDlg("Protokoll senden", `<div class="stack" style="gap:10px">
+    <div class="seg" role="group" aria-label="Zeitraum" id="protoSeg">${ranges.map(([k,l])=>`<button data-r="${k}" aria-pressed="${protoRange===k}">${l}</button>`).join("")}</div>
+    <textarea id="protoTxt" readonly style="min-height:240px;font-size:13px;font-family:ui-monospace,Menlo,monospace"></textarea>
+    <button class="wa-btn" id="protoWa" style="justify-content:center">Per WhatsApp schicken</button>
+    <div class="row"><button class="btn grow" id="protoMail">Per E-Mail</button><button class="btn grow" id="protoShare">Teilen …</button></div>
+    <div class="row"><button class="btn grow" id="protoCopy">Kopieren</button><button class="btn grow" id="protoFile">Als Datei</button></div>
+  </div>`, [{label:"Schließen", onclick:closeDlg}]);
+  const upd = () => { $("#protoTxt").value = buildProtocol(protoRange); };
+  upd();
+  $("#protoSeg").onclick = e=>{ const b=e.target.closest("button[data-r]"); if(!b) return; protoRange=b.dataset.r; $("#protoSeg").querySelectorAll("button").forEach(x=>x.setAttribute("aria-pressed", String(x===b))); upd(); };
+  const txt = () => $("#protoTxt").value;
+  $("#protoWa").onclick = ()=>{ location.href = "https://wa.me/?text=" + encodeURIComponent(txt()); };
+  $("#protoMail").onclick = ()=>{ location.href = "mailto:?subject=" + encodeURIComponent("Peptide Guru – Protokoll "+fmtDate(new Date())) + "&body=" + encodeURIComponent(txt()); };
+  $("#protoShare").onclick = async ()=>{ if (navigator.share){ try { await navigator.share({title:"Peptide Guru – Protokoll", text:txt()}); } catch(_){} } else copyText(txt()); };
+  $("#protoCopy").onclick = ()=> copyText(txt());
+  $("#protoFile").onclick = ()=> doDownload(`peptide-guru-protokoll-${new Date().toISOString().slice(0,10)}.txt`, txt());
 }
 
 function viewLog(v){

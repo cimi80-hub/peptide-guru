@@ -1245,6 +1245,102 @@ function nextInjectionDate(){
   while (d < today) d = new Date(d.getTime() + iv*DAY);
   return d;
 }
+/* ---------- Dosis-Planer: Ø pro 7 Tage halten ---------- */
+function planCard(){
+  const vials=(settings.vials||[]).filter(x=>x.mg&&x.ml);
+  const m=settings.planMode||"target";
+  return `<div class="card stack" id="planCard">
+    <h2>📆 Dosis-Planer</h2>
+    <p class="sub" style="margin:0;font-size:14px">Rechnet aus, was du bei deinem Intervall spritzen musst, um im Schnitt eine bestimmte Menge pro 7 Tage zu halten – und plant die nächsten Injektionen.</p>
+    <div class="seg" role="group" aria-label="Rechenweg" id="p-mode">
+      <button data-m="target" aria-pressed="${m==="target"}">Ø-Ziel → Dosis</button>
+      <button data-m="dose" aria-pressed="${m==="dose"}">Dosis → Ø</button>
+    </div>
+    <div class="row">
+      <label class="f grow" for="p-val"><span id="p-valLbl">${m==="target"?"Ø mg pro 7 Tage":"mg pro Injektion"}</span><input type="text" inputmode="decimal" id="p-val" value="${esc(m==="target"?(settings.planTarget??4):(settings.planDose??""))}"></label>
+      <label class="f grow" for="p-int">Alle … Tage<input type="text" inputmode="decimal" id="p-int" value="${esc(settings.planInt??5)}"></label>
+    </div>
+    <div class="row">
+      <label class="f grow" for="p-n">Anzahl Injektionen<input type="number" inputmode="numeric" min="1" max="52" id="p-n" value="${esc(settings.planN??6)}"></label>
+      <label class="f grow" for="p-step">Aufziehen in Schritten<select id="p-step">${[["0","exakt"],["0.05","0,05 mg"],["0.1","0,1 mg"],["0.25","0,25 mg"]].map(([k,l])=>`<option value="${k}" ${String(settings.planStep??"0.05")===k?"selected":""}>${l}</option>`).join("")}</select></label>
+    </div>
+    <div class="row">
+      <label class="f grow" for="p-start">Erste Injektion am<input type="date" id="p-start"></label>
+      <label class="f grow" for="p-vial">Vial (für Einheiten)<select id="p-vial"><option value="">–</option>${vials.map(x=>`<option value="${esc(x.label)}" ${settings.planVial===x.label?"selected":""}>Vial ${esc(x.label)} (${fmt(x.mg,1)} mg/${fmt(x.ml,1)} ml)</option>`).join("")}</select></label>
+    </div>
+    <div id="planOut"></div>
+  </div>`;
+}
+function planCalc(){
+  const mode=settings.planMode||"target";
+  const val=num($("#p-val").value), int=num($("#p-int").value), n=Math.min(52,Math.max(1,Math.round(num($("#p-n").value)||6)));
+  const step=Number($("#p-step").value)||0;
+  if(!val||!int||val<=0||int<=0) return null;
+  const dose = mode==="target" ? val*int/7 : val;
+  const avg7 = mode==="target" ? val : val*7/int;
+  const start = $("#p-start").value ? new Date($("#p-start").value+"T08:00") : new Date();
+  const vial=(settings.vials||[]).find(x=>x.label===$("#p-vial").value && x.mg && x.ml);
+  const conc = vial ? vial.mg/vial.ml : null;
+  const plan=[]; let sum=0;
+  for(let i=0;i<n;i++){
+    // Rundungsfehler wird mitgetragen, damit der Schnitt exakt bleibt
+    let d = step ? Math.round(((i+1)*dose)/step)*step - sum : dose;
+    d = Math.round(d*1000)/1000; sum += d;
+    plan.push({date:new Date(new Date(start).getTime()+i*int*DAY), dose:d, units: conc? d/conc*100 : null});
+  }
+  return {mode,val,int,n,step,dose,avg7,plan,sum,vial,conc,days:n*int};
+}
+function planText(r){
+  const L=["💉 Peptide Guru – Dosis-Plan",
+    `Ziel: Ø ${fmt(r.avg7,2)} mg pro 7 Tage · Injektion alle ${fmt(r.int,Number.isInteger(r.int)?0:1)} Tage`,
+    `Formel: ${fmt(r.avg7,2)} mg ÷ 7 × ${fmt(r.int,Number.isInteger(r.int)?0:1)} = ${fmt(r.dose,3)} mg pro Injektion`,""];
+  r.plan.forEach((p,i)=>L.push(`${i+1}. ${p.date.toLocaleDateString("de-DE",{weekday:"short",day:"2-digit",month:"2-digit"})} · ${fmt(p.dose,2)} mg${p.units!=null?` · ${fmt(p.units,1)} E`:""}`));
+  L.push("",`Summe ${fmt(r.sum,2)} mg in ${fmt(r.days,0)} Tagen = Ø ${fmt(r.sum/r.days*7,2)} mg pro 7 Tage`);
+  return L.join("\n");
+}
+function bindPlan(){
+  const out=$("#planOut"); if(!out) return;
+  const ps=$("#p-start"); const iso=d=>{ const x=new Date(d); x.setMinutes(x.getMinutes()-x.getTimezoneOffset()); return x.toISOString().slice(0,10); };
+  const lastInj=injections().pop();
+  const pInt=num($("#p-int").value)||5;
+  let sd = lastInj ? new Date(new Date(lastInj.date).getTime()+pInt*DAY) : new Date();
+  if (sd < new Date(new Date().setHours(0,0,0,0))) sd = new Date();
+  ps.value = iso(sd);
+  // tatsächlicher Ø der letzten 28 Tage
+  const now=Date.now(), last28=injections().filter(e=>now-new Date(e.date)<=28*DAY);
+  const actual = last28.length ? last28.reduce((s,e)=>s+e.doseMg,0)/4 : null;
+  const upd=()=>{
+    const r=planCalc();
+    if(!r){ out.innerHTML='<div class="banner">Werte eintragen.</div>'; return; }
+    out.innerHTML = `<div class="stack" style="gap:10px">
+      <div class="banner num" style="font-size:15px">
+        <b>${r.mode==="target"?`${fmt(r.dose,3)} mg pro Injektion`:`Ø ${fmt(r.avg7,2)} mg pro 7 Tage`}</b><br>
+        <span class="sub">Formel: ${r.mode==="target"?`${fmt(r.val,2)} mg ÷ 7 × ${fmt(r.int,Number.isInteger(r.int)?0:1)} Tage`:`${fmt(r.val,2)} mg × 7 ÷ ${fmt(r.int,Number.isInteger(r.int)?0:1)} Tage`}${r.conc&&r.mode==="target"?` · = ${fmt(r.dose/r.conc*100,1)} Einheiten`:""}</span>
+        ${actual!=null?`<br><span class="sub">Dein Ist-Ø der letzten 4 Wochen: ${fmt(actual,2)} mg pro 7 Tage</span>`:""}
+      </div>
+      <div>${r.plan.map((p,i)=>`<div class="kv"><span>${i+1}. ${esc(p.date.toLocaleDateString("de-DE",{weekday:"short",day:"2-digit",month:"2-digit"}))}</span><span class="num"><b>${fmt(p.dose,2)} mg</b>${p.units!=null?` <span class="sub">· ${fmt(p.units,1)} E</span>`:""}</span></div>`).join("")}</div>
+      <div class="sub">Summe ${fmt(r.sum,2)} mg in ${fmt(r.days,0)} Tagen = Ø ${fmt(r.sum/r.days*7,2)} mg pro 7 Tage${r.step&&r.plan.some(p=>Math.abs(p.dose-r.plan[0].dose)>1e-6)?" · Dosen wechseln leicht, damit der Schnitt genau stimmt":""}</div>
+      <div class="row"><button class="btn grow" id="p-share" type="button">Plan teilen</button><button class="btn grow" id="p-copy" type="button">Kopieren</button></div>
+    </div>`;
+    $("#p-share").onclick=async()=>{ const t=planText(r); if(navigator.share){ try{ await navigator.share({title:"Dosis-Plan", text:t}); }catch(_){} } else copyText(t); };
+    $("#p-copy").onclick=()=>copyText(planText(r));
+  };
+  const save=()=>{ const m=settings.planMode||"target"; const v=num($("#p-val").value);
+    if(m==="target") settings.planTarget=v; else settings.planDose=v;
+    settings.planInt=num($("#p-int").value); settings.planN=num($("#p-n").value); settings.planStep=$("#p-step").value; settings.planVial=$("#p-vial").value; saveSettings(); };
+  ["p-val","p-int","p-n","p-start"].forEach(id=>$("#"+id).addEventListener("input",upd));
+  ["p-step","p-vial","p-start"].forEach(id=>$("#"+id).addEventListener("change",upd));
+  ["p-val","p-int","p-n","p-step","p-vial"].forEach(id=>$("#"+id).addEventListener("change",save));
+  $("#p-mode").onclick=e=>{ const b=e.target.closest("button[data-m]"); if(!b) return;
+    const r=planCalc(); settings.planMode=b.dataset.m; saveSettings();
+    $("#p-mode").querySelectorAll("button").forEach(x=>x.setAttribute("aria-pressed",String(x===b)));
+    $("#p-valLbl").textContent = b.dataset.m==="target"?"Ø mg pro 7 Tage":"mg pro Injektion";
+    // aktuellen Wert umrechnen, damit das Ergebnis gleich bleibt
+    if(r) $("#p-val").value = String(Math.round((b.dataset.m==="target"?r.avg7:r.dose)*1000)/1000).replace(".",",");
+    save(); upd(); };
+  upd();
+}
+
 function reminderCard(){
   const nd = nextInjectionDate();
   const iso = d => { const x = new Date(d); x.setMinutes(x.getMinutes()-x.getTimezoneOffset()); return x.toISOString().slice(0,10); };
@@ -1329,6 +1425,8 @@ function viewTools(v){
 
     ${reminderCard()}
 
+    ${planCard()}
+
     ${energyCard()}
 
     <div class="card stack">
@@ -1389,6 +1487,7 @@ function viewTools(v){
   $("#s-goal").addEventListener("change", ()=>bindEnergy());
   bindEnergy();
   bindReminder();
+  bindPlan();
 
   const calc = ()=>{
     const mg=num($("#c-mg").value), ml=num($("#c-ml").value), dose=num($("#c-dose").value), out=$("#calcOut");

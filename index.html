@@ -1039,7 +1039,7 @@ function viewLog(v){
   const e = editing || {};
   const isEdit = !!editing;
   const lastInj = injections().pop();
-  const type = e.type || "injection";
+  const type = e.type || "measure";   // neuer Eintrag startet mit Messung (tägliches Gewicht)
   const peps = knownPeptides();
   const sug = suggestedSite();
   const usage = siteUsage();
@@ -1049,8 +1049,8 @@ function viewLog(v){
   v.innerHTML = `<form class="stack" id="form" autocomplete="off" novalidate>
     <div class="row" style="justify-content:space-between"><h2>${isEdit?"Eintrag bearbeiten":"Neuer Eintrag"}</h2>${isEdit?'<button type="button" class="btn ghost" id="cancelEdit">Abbrechen</button>':""}</div>
     <div class="seg" role="group" aria-label="Art des Eintrags">
-      <button type="button" data-type="injection" aria-pressed="${type==="injection"}">Injektion</button>
-      <button type="button" data-type="measure" aria-pressed="${type!=="injection"}">Nur Messung</button>
+      <button type="button" data-type="measure" aria-pressed="${type!=="injection"}">⚖️ Messung</button>
+      <button type="button" data-type="injection" aria-pressed="${type==="injection"}">💉 Injektion</button>
     </div>
     <div class="card stack">
       <label class="f" for="f-date">Datum &amp; Uhrzeit<input type="datetime-local" id="f-date" value="${esc(toLocalInput(e.date||new Date()))}" required></label>
@@ -2680,10 +2680,10 @@ async function liveSendEdit(toId, payload){
 function openPartnerEdit(memberId, entryId){
   const m = liveMembers[memberId]; if (!m) return;
   const e = entryId ? m.e.find(x=>x.id===entryId) : null;
-  const isNew = !e, x = e || {type:"injection", date:new Date().toISOString(), peptide:(m.e.filter(y=>y.type==="injection").pop()||{}).peptide||""};
+  const isNew = !e, x = e || {type:"measure", date:new Date().toISOString(), peptide:(m.e.filter(y=>y.type==="injection").pop()||{}).peptide||""};
   const v = (k)=> x[k]==null ? "" : String(x[k]).replace(".",",");
   openDlg(isNew?`Neuer Eintrag für ${m.n||"Partner"}`:`Eintrag von ${m.n||"Partner"}`, `<div class="stack" style="gap:10px">
-    <div class="seg" id="peType"><button type="button" data-t="injection" aria-pressed="${x.type==="injection"}">💉 Injektion</button><button type="button" data-t="measure" aria-pressed="${x.type!=="injection"}">⚖️ Messung</button></div>
+    <div class="seg" id="peType"><button type="button" data-t="measure" aria-pressed="${x.type!=="injection"}">⚖️ Messung</button><button type="button" data-t="injection" aria-pressed="${x.type==="injection"}">💉 Injektion</button></div>
     <label class="f" for="peDate">Datum & Uhrzeit<input type="datetime-local" id="peDate" value="${esc(toLocalInput(x.date))}"></label>
     <div class="row" id="peInj">
       <label class="f grow" for="pePep">Peptid<input type="text" id="pePep" value="${esc(x.peptide||"")}"></label>

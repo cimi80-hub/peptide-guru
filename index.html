@@ -1266,6 +1266,9 @@ function planCard(){
     </div>
     <div class="row">
       <label class="f grow" for="p-start">Erste Injektion am<input type="date" id="p-start"></label>
+      <label class="f grow" for="p-hl">Halbwertszeit (Tage)<input type="text" inputmode="decimal" id="p-hl" value="${esc(settings.planHalf??6)}"></label>
+    </div>
+    <div class="row">
       <label class="f grow" for="p-vial">Vial (für Einheiten)<select id="p-vial"><option value="">–</option>${vials.map(x=>`<option value="${esc(x.label)}" ${settings.planVial===x.label?"selected":""}>Vial ${esc(x.label)} (${fmt(x.mg,1)} mg/${fmt(x.ml,1)} ml)</option>`).join("")}</select></label>
     </div>
     <div id="planOut"></div>
@@ -1288,7 +1291,18 @@ function planCalc(){
     d = Math.round(d*1000)/1000; sum += d;
     plan.push({date:new Date(new Date(start).getTime()+i*int*DAY), dose:d, units: conc? d/conc*100 : null});
   }
-  return {mode,val,int,n,step,dose,avg7,plan,sum,vial,conc,days:n*int};
+  // Verlauf einbeziehen: echte Injektionen + Plan
+  const hl = num($("#p-hl") && $("#p-hl").value) || 6, k = Math.LN2/hl;
+  const hist = injections().filter(e=>new Date(e.date) < start).map(e=>({t:new Date(e.date).getTime(), d:e.doseMg}));
+  const seq = hist.concat(plan.map(p=>({t:p.date.getTime(), d:p.dose, plan:true})));
+  const level = t => seq.reduce((s,x)=> x.t<=t ? s + x.d*Math.exp(-k*(t-x.t)/DAY) : s, 0);
+  const avg4 = i => { const a=seq.slice(Math.max(0,i-3), i+1); const span=(seq[i].t - a[0].t)/DAY + int; return a.reduce((s,x)=>s+x.d,0)/span*7; };
+  plan.forEach((p,j)=>{ const i=hist.length+j; p.avg4 = avg4(i); p.peak = level(p.date.getTime()); p.trough = level(p.date.getTime()+int*DAY-1); });
+  const nowT = Date.now();
+  const nowLevel = hist.reduce((s,x)=> s + x.d*Math.exp(-k*Math.max(0,nowT-x.t)/DAY), 0);
+  const histAvg4 = hist.length ? (()=>{ const a=hist.slice(-4); const span=(nowT - a[0].t)/DAY; return span>0 ? a.reduce((s,x)=>s+x.d,0)/Math.max(span,(a.length)*int)*7 : null; })() : null;
+  const e = Math.exp(-k*int), ssPeak = dose/(1-e), ssTrough = dose*e/(1-e), ssAvg = dose/int/k;
+  return {mode,val,int,n,step,dose,avg7,plan,sum,vial,conc,days:n*int,hl,nowLevel,histAvg4,histN:hist.length,ssPeak,ssTrough,ssAvg};
 }
 function planText(r){
   const L=["💉 Peptide Guru – Dosis-Plan",
@@ -1296,6 +1310,7 @@ function planText(r){
     `Formel: ${fmt(r.avg7,2)} mg ÷ 7 × ${fmt(r.int,Number.isInteger(r.int)?0:1)} = ${fmt(r.dose,3)} mg pro Injektion`,""];
   r.plan.forEach((p,i)=>L.push(`${i+1}. ${p.date.toLocaleDateString("de-DE",{weekday:"short",day:"2-digit",month:"2-digit"})} · ${fmt(p.dose,2)} mg${p.units!=null?` · ${fmt(p.units,1)} E`:""}`));
   L.push("",`Summe ${fmt(r.sum,2)} mg in ${fmt(r.days,0)} Tagen = Ø ${fmt(r.sum/r.days*7,2)} mg pro 7 Tage`);
+  if (r.histN){ L.push(`Bisher: Ø letzte Gaben ${r.histAvg4!=null?fmt(r.histAvg4,2):"–"} mg/7 T · Wirkstoff im Körper jetzt ≈ ${fmt(r.nowLevel,2)} mg (Schätzung, HWZ ${fmt(r.hl,1)} T)`); L.push(`Mit Plan stabil bei ≈ ${fmt(r.ssTrough,1)}–${fmt(r.ssPeak,1)} mg`); }
   return L.join("\n");
 }
 function bindPlan(){
@@ -1316,9 +1331,16 @@ function bindPlan(){
       <div class="banner num" style="font-size:15px">
         <b>${r.mode==="target"?`${fmt(r.dose,3)} mg pro Injektion`:`Ø ${fmt(r.avg7,2)} mg pro 7 Tage`}</b><br>
         <span class="sub">Formel: ${r.mode==="target"?`${fmt(r.val,2)} mg ÷ 7 × ${fmt(r.int,Number.isInteger(r.int)?0:1)} Tage`:`${fmt(r.val,2)} mg × 7 ÷ ${fmt(r.int,Number.isInteger(r.int)?0:1)} Tage`}${r.conc&&r.mode==="target"?` · = ${fmt(r.dose/r.conc*100,1)} Einheiten`:""}</span>
-        ${actual!=null?`<br><span class="sub">Dein Ist-Ø der letzten 4 Wochen: ${fmt(actual,2)} mg pro 7 Tage</span>`:""}
       </div>
-      <div>${r.plan.map((p,i)=>`<div class="kv"><span>${i+1}. ${esc(p.date.toLocaleDateString("de-DE",{weekday:"short",day:"2-digit",month:"2-digit"}))}</span><span class="num"><b>${fmt(p.dose,2)} mg</b>${p.units!=null?` <span class="sub">· ${fmt(p.units,1)} E</span>`:""}</span></div>`).join("")}</div>
+      ${r.histN?`<div class="card" style="padding:10px 14px;background:var(--chip)">
+        <div class="kv"><span>Dein Ø der letzten Gaben</span><span class="num">${r.histAvg4!=null?fmt(r.histAvg4,2)+" mg / 7 T":"–"}</span></div>
+        <div class="kv"><span>Ø letzte 4 Wochen</span><span class="num">${actual!=null?fmt(actual,2)+" mg / 7 T":"–"}</span></div>
+        <div class="kv"><span>Wirkstoff im Körper jetzt ≈</span><span class="num">${fmt(r.nowLevel,2)} mg</span></div>
+        <div class="kv"><span>Mit diesem Plan pendelt er sich ein bei ≈</span><span class="num">${fmt(r.ssTrough,1)}–${fmt(r.ssPeak,1)} mg</span></div>
+      </div>`:""}
+      <div>${r.plan.map((p,i)=>`<div class="kv"><span>${i+1}. ${esc(p.date.toLocaleDateString("de-DE",{weekday:"short",day:"2-digit",month:"2-digit"}))}</span><span class="num"><b>${fmt(p.dose,2)} mg</b>${p.units!=null?` <span class="sub">· ${fmt(p.units,1)} E</span>`:""}</span></div>
+        <div class="sub" style="text-align:right;margin:-4px 0 4px">Ø 4 Gaben ${fmt(p.avg4,2)} mg/7 T · Spiegel ≈ ${fmt(p.trough,1)}–${fmt(p.peak,1)} mg</div>`).join("")}</div>
+      <p class="sub" style="margin:0">„Ø 4 Gaben“ zählt deine echten Injektionen aus dem Tagebuch mit, bis nur noch Plan-Gaben drin sind. Der Spiegel ist eine grobe Schätzung über die Halbwertszeit (Aufnahme und Abbau sind individuell) – kein Messwert.</p>
       <div class="sub">Summe ${fmt(r.sum,2)} mg in ${fmt(r.days,0)} Tagen = Ø ${fmt(r.sum/r.days*7,2)} mg pro 7 Tage${r.step&&r.plan.some(p=>Math.abs(p.dose-r.plan[0].dose)>1e-6)?" · Dosen wechseln leicht, damit der Schnitt genau stimmt":""}</div>
       <div class="row"><button class="btn grow" id="p-share" type="button">Plan teilen</button><button class="btn grow" id="p-copy" type="button">Kopieren</button></div>
     </div>`;
@@ -1328,7 +1350,8 @@ function bindPlan(){
   const save=()=>{ const m=settings.planMode||"target"; const v=num($("#p-val").value);
     if(m==="target") settings.planTarget=v; else settings.planDose=v;
     settings.planInt=num($("#p-int").value); settings.planN=num($("#p-n").value); settings.planStep=$("#p-step").value; settings.planVial=$("#p-vial").value; saveSettings(); };
-  ["p-val","p-int","p-n","p-start"].forEach(id=>$("#"+id).addEventListener("input",upd));
+  ["p-val","p-int","p-n","p-start","p-hl"].forEach(id=>$("#"+id).addEventListener("input",upd));
+  $("#p-hl").addEventListener("change",()=>{ settings.planHalf=num($("#p-hl").value); saveSettings(); });
   ["p-step","p-vial","p-start"].forEach(id=>$("#"+id).addEventListener("change",upd));
   ["p-val","p-int","p-n","p-step","p-vial"].forEach(id=>$("#"+id).addEventListener("change",save));
   $("#p-mode").onclick=e=>{ const b=e.target.closest("button[data-m]"); if(!b) return;

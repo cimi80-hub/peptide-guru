@@ -786,6 +786,7 @@ function viewHome(v){
       <button class="btn primary" id="addStart">Startgewicht übernehmen</button>
     </div>` : ""}
     ${progressCard(s)}
+    <div class="row"><button class="btn primary grow" id="scaleBtn" style="height:52px;font-size:16px">⚖️ Von Waage übernehmen</button><button class="btn ghost" id="scaleHelpBtn" aria-label="Waage einrichten" style="width:52px;height:52px;padding:0">?</button></div>
     <div class="tile hero">
       <span class="k">Nächste Injektion</span>
       <span class="v">${s.next ? esc(s.next.toLocaleDateString("de-DE",{weekday:"long",day:"2-digit",month:"long"})) : "–"}</span>
@@ -805,7 +806,6 @@ function viewHome(v){
       <div class="row" style="justify-content:space-between"><h2>Gewichtsverlauf</h2><a href="#charts" class="sub">Details</a></div>
       <div class="chart">${wl.length>1 ? lineChart(wl.map(e=>({t:e.date,y:e.weight})), {unit:"kg", h:150}) : '<div class="empty">Ab zwei Messungen erscheint hier die Kurve.</div>'}</div>
     </div>
-    <div class="row"><button class="btn primary grow" id="scaleBtn" style="height:52px;font-size:16px">⚖️ Von Waage übernehmen</button><button class="btn ghost" id="scaleHelpBtn" aria-label="Waage einrichten" style="width:52px;height:52px;padding:0">?</button></div>
     ${shareHomeCard(s)}
     <div class="card stack">
       <div class="row" style="justify-content:space-between"><h2>Letzte Einträge</h2><a href="#history" class="sub">Alle</a></div>
@@ -3080,17 +3080,23 @@ function parseScale(text){
   const d = (date && !isNaN(date) && date <= new Date(now.getTime()+5*60000) && date > new Date(now.getTime()-400*DAY)) ? date : now;
   return {weight:w, date:d, hadDate: d!==now};
 }
-async function scaleImport(){
-  let txt = "";
-  try { txt = await navigator.clipboard.readText(); }
-  catch(_){ return scaleManualPaste(); }
-  scaleConfirm(parseScale(txt), txt);
-}
-function scaleManualPaste(){
+/* Fenster sofort öffnen (iOS zeigt beim Lesen der Zwischenablage nur eine kleine „Einsetzen“-Blase) */
+function scaleImport(){
+  let done = false;
   openDlg("⚖️ Von Waage übernehmen", `<div class="stack">
-    <p class="sub" style="margin:0">Lange in das Feld tippen → <b>Einsetzen</b>.</p>
-    <textarea id="scTxt" style="min-height:70px" placeholder="z. B. 69,95 kg"></textarea><div id="scMsg" class="sub" style="color:var(--warn)"></div></div>`,
-    [{label:"Abbrechen", onclick:closeDlg},{label:"Weiter", cls:"primary", onclick:()=>{ const v=$("#scTxt").value, r=parseScale(v); if(!r){ $("#scMsg").textContent="Kein Gewicht gefunden."; return; } scaleConfirm(r, v); }}]);
+    <p style="margin:0;font-size:15px">Tippe auf <b>„Einsetzen“</b>, falls das iPhone fragt.<br>Oder: <b>lange ins Feld tippen → Einsetzen</b>.</p>
+    <textarea id="scTxt" style="min-height:64px;font-size:20px" placeholder="z. B. 88,65 kg"></textarea>
+    <div id="scMsg" class="sub" style="color:var(--warn)"></div>
+    <p class="sub" style="margin:0">Vorher den Kurzbefehl <b>Peptide Guru Waage</b> ausführen. <a href="#" id="scHelp">Anleitung</a></p></div>`,
+    [{label:"Abbrechen", onclick:closeDlg},{label:"Weiter", cls:"primary", onclick:()=>{ const v=$("#scTxt").value, r=parseScale(v); if(!r){ $("#scMsg").textContent = v.trim() ? "Darin ist kein Gewicht: „"+v.trim().slice(0,40)+"“" : "Feld ist leer – lange tippen → Einsetzen."; return; } done = true; scaleConfirm(r, v); }}]);
+  const ta = $("#scTxt");
+  $("#scHelp").onclick = ev=>{ ev.preventDefault(); closeDlg(); scaleHelp(); };
+  ta.addEventListener("input", ()=>{ const r = parseScale(ta.value); if (r && !done){ done = true; scaleConfirm(r, ta.value); } });
+  ta.addEventListener("paste", ()=> setTimeout(()=>{ const r = parseScale(ta.value); if (r && !done){ done = true; scaleConfirm(r, ta.value); } }, 50));
+  try {
+    if (navigator.clipboard && navigator.clipboard.readText)
+      navigator.clipboard.readText().then(txt=>{ if (done || !$("#scTxt")) return; const r = parseScale(txt); if (r){ done = true; scaleConfirm(r, txt); } else if (txt) ta.value = txt.slice(0,200); }).catch(()=>{});
+  } catch(_){}
 }
 function scaleConfirm(r, raw){
   if (!r){

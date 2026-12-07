@@ -2626,7 +2626,7 @@ async function livePushNow(opts={}){
     const cfg = shareCfg();
     const body = await liveEncrypt({v:1, id:cfg.shareId, n:cfg.shareName||"", f:cfg.shareFields,
       s:{goalWeight:settings.goalWeight, heightCm:settings.heightCm, intervalDays:settings.intervalDays},
-      lw: settings.liveWeight!==false, e:entries.map(cleanBody)});
+      lw: settings.liveWeight!==false, ed: settings.liveAllowEdit===true, e:entries.map(cleanBody)});
     const json = JSON.stringify(body);
     const r = await fetch(liveUrl("/"+cfg.shareId), {method:"PUT", body:json, cache:"no-store", keepalive: !!opts.leaving && json.length < 60000});
     if (!r.ok) throw new Error("HTTP "+r.status);
@@ -2639,19 +2639,82 @@ async function liveFetch(){
     if (!liveCtx || liveCtx.code!==settings.liveCode) liveCtx = await liveKeys(settings.liveCode);
     const r = await fetch(liveUrl(), {cache:"no-store"}); if (!r.ok) throw new Error("HTTP "+r.status);
     const room = await r.json() || {};
-    const me = shareCfg().shareId, next = {};
+    const me = shareCfg().shareId, next = {}, edits = [];
     for (const [mid, rec] of Object.entries(room)){
       if (mid===me || !rec || !rec.ct) continue;
       try {
         const m = await liveDecrypt(rec);
-        next[safeId(mid)] = {id:safeId(mid), lw:m.lw!==false, on:String(m.n||"").slice(0,30), n:(liveNames[safeId(mid)]||String(m.n||"")).slice(0,30), t:+rec.t||Date.now(), f:(m.f&&typeof m.f==="object")?m.f:{},
+        if (m && m.edit){ if (m.to===me) edits.push({key:mid, m}); continue; }
+        next[safeId(mid)] = {id:safeId(mid), ed:m.ed===true, lw:m.lw!==false, on:String(m.n||"").slice(0,30), n:(liveNames[safeId(mid)]||String(m.n||"")).slice(0,30), t:+rec.t||Date.now(), f:(m.f&&typeof m.f==="object")?m.f:{},
           s:(m.s&&typeof m.s==="object")?m.s:{}, e:Array.isArray(m.e)?m.e.slice(0,5000).filter(x=>x&&typeof x==="object").map(normalize):[]};
       } catch(_){ /* falscher Schlüssel / kaputt */ }
     }
     liveMembers = next; liveLast = Date.now(); if (!isLiveDirty()) liveState = "verbunden"; liveSaveCache();
+    if (edits.length) await liveApplyEdits(edits);
     const t = (location.hash||"").slice(1);
     if (t==="share" || t==="home" || t==="" || t.startsWith("lv:")) dataChanged();
   } catch(err){ liveState = "offline"; }
+}
+/* ---------- Partner bearbeitet meine Einträge (nur wenn ich es erlaube) ----------
+   Änderungen kommen verschlüsselt als eigener Datensatz in den Raum, werden hier übernommen und dann gelöscht. */
+async function liveApplyEdits(list){
+  const allow = settings.liveAllowEdit===true; let n = 0, who = "";
+  for (const {key, m} of list.sort((a,b)=>(a.m.at||0)-(b.m.at||0))){
+    try {
+      if (allow){
+        if (m.op==="delete" && m.id){ if (entries.some(x=>x.id===safeId(m.id))){ await deleteEntry(safeId(m.id)); n++; } }
+        else if (m.op==="upsert" && m.entry && typeof m.entry==="object"){ await saveEntry(normalize(m.entry)); n++; }
+        who = m.byName || who;
+      }
+      await fetch(liveUrl("/"+key), {method:"DELETE", cache:"no-store"});
+    } catch(_){}
+  }
+  if (n){ toast(`✏️ ${who||"Dein Partner"} hat ${n===1?"einen Eintrag":n+" Einträge"} geändert`); render(); }
+}
+async function liveSendEdit(toId, payload){
+  if (!liveCtx || liveCtx.code!==settings.liveCode) liveCtx = await liveKeys(settings.liveCode);
+  const body = await liveEncrypt(Object.assign({edit:1, to:toId, by:shareCfg().shareId, byName:settings.shareName||"", at:Date.now()}, payload));
+  const r = await fetch(liveUrl("/x-"+newId()), {method:"PUT", body:JSON.stringify(body), cache:"no-store"});
+  if (!r.ok) throw new Error("HTTP "+r.status);
+}
+function openPartnerEdit(memberId, entryId){
+  const m = liveMembers[memberId]; if (!m) return;
+  const e = entryId ? m.e.find(x=>x.id===entryId) : null;
+  const isNew = !e, x = e || {type:"injection", date:new Date().toISOString(), peptide:(m.e.filter(y=>y.type==="injection").pop()||{}).peptide||""};
+  const v = (k)=> x[k]==null ? "" : String(x[k]).replace(".",",");
+  openDlg(isNew?`Neuer Eintrag für ${m.n||"Partner"}`:`Eintrag von ${m.n||"Partner"}`, `<div class="stack" style="gap:10px">
+    <div class="seg" id="peType"><button type="button" data-t="injection" aria-pressed="${x.type==="injection"}">💉 Injektion</button><button type="button" data-t="measure" aria-pressed="${x.type!=="injection"}">⚖️ Messung</button></div>
+    <label class="f" for="peDate">Datum & Uhrzeit<input type="datetime-local" id="peDate" value="${esc(toLocalInput(x.date))}"></label>
+    <div class="row" id="peInj">
+      <label class="f grow" for="pePep">Peptid<input type="text" id="pePep" value="${esc(x.peptide||"")}"></label>
+      <label class="f grow" for="peDose">Dosis (mg)<input type="text" inputmode="decimal" id="peDose" value="${esc(v("doseMg"))}"></label>
+    </div>
+    <div class="row">
+      <label class="f grow" for="peW">Gewicht (kg)<input type="text" inputmode="decimal" id="peW" value="${esc(v("weight"))}"></label>
+      <label class="f grow" for="peWa">Taille (cm)<input type="text" inputmode="decimal" id="peWa" value="${esc(v("waistCircumference"))}"></label>
+    </div>
+    <label class="f" for="peNotes">Notiz<input type="text" id="peNotes" value="${esc(x.notes||"")}"></label>
+    ${isNew?"":`<button type="button" class="btn danger" id="peDel">Eintrag löschen</button>`}
+    <p class="sub" style="margin:0">Die Änderung landet sofort bei ${esc(m.n||"deinem Partner")}, sobald die App dort offen ist.</p>
+  </div>`, [{label:"Abbrechen", onclick:closeDlg},{label:"Speichern", cls:"primary", onclick:async()=>{
+    const type = $("#peType [aria-pressed=true]").dataset.t;
+    const dose = num($("#peDose").value);
+    if (type==="injection" && dose==null){ toast("Dosis eintragen"); return; }
+    const ne = normalize(Object.assign({}, x, {id: x.id || newId(), type, date: new Date($("#peDate").value).toISOString(),
+      peptide: type==="injection" ? $("#pePep").value : x.peptide, doseMg: type==="injection" ? dose : null, dosage: type==="injection" ? fmt(dose,2)+" mg" : "",
+      weight: num($("#peW").value), waistCircumference: num($("#peWa").value), notes: $("#peNotes").value, auto:false}));
+    if (type!=="injection"){ ne.doseMg = null; ne.type = "measure"; }
+    try { await liveSendEdit(memberId, {op:"upsert", entry:cleanBody(ne)}); }
+    catch(_){ toast("Senden nicht möglich – bist du online?"); return; }
+    const i = m.e.findIndex(y=>y.id===ne.id); if (i>=0) m.e[i]=ne; else m.e.push(ne);
+    closeDlg(); toast("Gesendet ✓"); $("#view").dataset.view=""; render();
+  }}]);
+  const setT = t => { $("#peType").querySelectorAll("button").forEach(b=>b.setAttribute("aria-pressed", String(b.dataset.t===t))); $("#peInj").style.display = t==="injection" ? "" : "none"; };
+  setT(x.type==="injection"?"injection":"measure");
+  $("#peType").onclick = ev=>{ const b=ev.target.closest("button[data-t]"); if(b) setT(b.dataset.t); };
+  const del = $("#peDel"); if (del) del.onclick = ()=> confirmDlg("Eintrag löschen?", `Dieser Eintrag wird bei ${m.n||"deinem Partner"} gelöscht.`, "Löschen", async()=>{
+    try { await liveSendEdit(memberId, {op:"delete", id:x.id}); } catch(_){ toast("Senden nicht möglich – bist du online?"); return; }
+    m.e = m.e.filter(y=>y.id!==x.id); toast("Gelöscht ✓"); $("#view").dataset.view=""; render(); });
 }
 async function liveStart(){
   if (liveES){ try{ liveES.close(); }catch(_){} liveES = null; }
@@ -2720,7 +2783,7 @@ function liveCardHtml(){
     <button class="wa-btn" id="lvWa" style="justify-content:center;opacity:.85">Oder per WhatsApp-Link einladen</button>
     <button class="btn ghost" id="lvCode" style="font-size:14px">🔑 Ich habe einen Code von meinem Partner</button>
     <div class="row"><button class="btn grow" id="lvCopy">Live-Link kopieren</button><button class="btn danger grow" id="lvLeave">Live beenden</button></div>
-    <div class="chips"><button type="button" id="lvW" aria-pressed="${settings.liveWeight!==false}">⚖️ Mein aktuelles Gewicht live zeigen</button></div>
+    <div class="chips"><button type="button" id="lvW" aria-pressed="${settings.liveWeight!==false}">⚖️ Mein aktuelles Gewicht live zeigen</button><button type="button" id="lvEd" aria-pressed="${settings.liveAllowEdit===true}">✏️ Partner dürfen meine Einträge bearbeiten</button></div>
     <p class="sub" style="margin:0">Jeder in der Gruppe sieht alle anderen – mit Gewicht, Dosis und Erfolgen. Weitere Schalter unten bei „Was wird geteilt?“.</p>
   </div>`;
 }
@@ -2736,6 +2799,7 @@ function bindLiveCard(){
   on("#lvWa", ()=>{ location.href = "https://wa.me/?text=" + encodeURIComponent(inviteText()); });
   on("#lvCopy", ()=> copyText(inviteText()));
   on("#lvW", ()=>{ settings.liveWeight = settings.liveWeight===false; saveSettings(); render(); });
+  on("#lvEd", ()=>{ settings.liveAllowEdit = settings.liveAllowEdit!==true; saveSettings(); liveSchedule(); render(); toast(settings.liveAllowEdit?"Partner dürfen jetzt bearbeiten":"Bearbeiten durch Partner aus"); });
   on("#lvLeave", ()=> confirmDlg("Live beenden?", "Du verlässt die Live-Gruppe. Deine Einträge bleiben auf deinem Handy.", "Beenden", async()=>{ await liveLeave(); render(); }));
 }
 /* ---------- Kopplung per Kurz-Code (direkt in der App, ohne Link) ----------
@@ -2814,7 +2878,7 @@ function viewLive(v, id){
     if (e.waistCircumference!=null && showWa) parts.push(`📏 ${fmt(e.waistCircumference)} cm`);
     if (e.sideEffects && e.sideEffects.length) parts.push(esc(e.sideEffects.slice(0,3).join(", ")));
     if (!parts.length) parts.push(e.weight!=null ? "⚖️ Gewicht gemessen" : "Eintrag");
-    return `<div class="kv"><span>${esc(fmtDate(e.date))}<br><span class="sub">${esc(fmtTime(e.date))}</span></span><span style="text-align:right">${parts.join("<br>")}</span></div>`;
+    return `<div class="kv"><span>${esc(fmtDate(e.date))}<br><span class="sub">${esc(fmtTime(e.date))}</span></span><span style="text-align:right">${parts.join("<br>")}${m.ed?`<br><button type="button" class="btn ghost" data-pe="${esc(e.id)}" style="min-height:32px;padding:4px 10px;margin-top:4px">Bearb.</button>`:""}</span></div>`;
   }).join("");
   let together = "";
   if (p.l!=null && mine!=null){ const sum = p.l + mine; together = `<div class="card stack" style="gap:8px">
@@ -2828,7 +2892,9 @@ function viewLive(v, id){
       ${friendHtml(p)}
     </div>
     ${together}
-    <div class="card"><h2 style="margin-bottom:6px">Letzte Einträge</h2>${rows || '<div class="empty">Noch keine Einträge.</div>'}</div>
+    <div class="card"><h2 style="margin-bottom:6px">Letzte Einträge</h2>
+      ${m.ed?`<button type="button" class="btn primary" id="peNew" style="width:100%;margin-bottom:8px">＋ Eintrag für ${esc(m.n||"Partner")}</button>`:`<p class="sub" style="margin:0 0 6px">Bearbeiten ist aus. ${esc(m.n||"Dein Partner")} kann es in seiner App unter Teilen → Live mit „✏️ Partner dürfen meine Einträge bearbeiten“ erlauben.</p>`}
+      ${rows || '<div class="empty">Noch keine Einträge.</div>'}</div>
     <div class="card stack">
       <label class="f" for="lvAlias">Name für dich anzeigen<input type="text" id="lvAlias" maxlength="30" value="${esc(liveNames[id]||"")}" placeholder="${esc(m.on||m.n||"z. B. Schatz")}"></label>
       <div class="seg" id="lvTag"><button type="button" data-t="Partner" aria-pressed="${tag==="Partner"}">❤️ Partner</button><button type="button" data-t="Freund" aria-pressed="${tag!=="Partner"}">👋 Freund</button></div>
@@ -2837,6 +2903,8 @@ function viewLive(v, id){
   </div>`;
   $("#lvAlias").addEventListener("change", e=>{ const val = e.target.value.trim().slice(0,30); if (val) liveNames[id]=val; else delete liveNames[id]; m.n = val || m.on || ""; liveSaveCache(); v.dataset.view=""; render(); toast("Name gespeichert ✓"); });
   $("#lvTag").onclick = e=>{ const b=e.target.closest("button[data-t]"); if(!b) return; liveTags[id]=b.dataset.t; liveSaveCache(); v.dataset.view=""; render(); };
+  v.querySelectorAll("[data-pe]").forEach(b=>b.onclick=()=>openPartnerEdit(id, b.dataset.pe));
+  { const nb = $("#peNew"); if (nb) nb.onclick = ()=>openPartnerEdit(id, null); }
 }
 
 /* ---------- Zum Aktualisieren runterziehen ---------- */

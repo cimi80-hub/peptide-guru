@@ -2639,15 +2639,24 @@ async function liveFetch(){
     if (!liveCtx || liveCtx.code!==settings.liveCode) liveCtx = await liveKeys(settings.liveCode);
     const r = await fetch(liveUrl(), {cache:"no-store"}); if (!r.ok) throw new Error("HTTP "+r.status);
     const room = await r.json() || {};
-    const me = shareCfg().shareId, next = {}, edits = [];
+    const me = shareCfg().shareId, next = {}, edits = [], sent = [];
     for (const [mid, rec] of Object.entries(room)){
       if (mid===me || !rec || !rec.ct) continue;
       try {
         const m = await liveDecrypt(rec);
-        if (m && m.edit){ if (m.to===me) edits.push({key:mid, m}); continue; }
+        if (m && m.edit){ if (m.to===me) edits.push({key:mid, m}); else if (m.by===me) sent.push(m); continue; }
         next[safeId(mid)] = {id:safeId(mid), ed:m.ed===true, lw:m.lw!==false, on:String(m.n||"").slice(0,30), n:(liveNames[safeId(mid)]||String(m.n||"")).slice(0,30), t:+rec.t||Date.now(), f:(m.f&&typeof m.f==="object")?m.f:{},
           s:(m.s&&typeof m.s==="object")?m.s:{}, e:Array.isArray(m.e)?m.e.slice(0,5000).filter(x=>x&&typeof x==="object").map(normalize):[]};
       } catch(_){ /* falscher Schlüssel / kaputt */ }
+    }
+    /* Eigene, noch nicht übernommene Änderungen weiter anzeigen (⏳), bis die App des Partners sie übernimmt */
+    for (const m of sent.sort((a,b)=>(a.at||0)-(b.at||0))){
+      const t = next[safeId(m.to)]; if (!t) continue;
+      if (m.op==="delete" && m.id){ t.e = t.e.filter(y=>y.id!==safeId(m.id)); }
+      else if (m.op==="upsert" && m.entry && typeof m.entry==="object"){
+        const ne = normalize(m.entry); ne._pending = true;
+        const i = t.e.findIndex(y=>y.id===ne.id); if (i>=0) t.e[i]=ne; else t.e.push(ne);
+      }
     }
     liveMembers = next; liveLast = Date.now(); if (!isLiveDirty()) liveState = "verbunden"; liveSaveCache();
     if (edits.length) await liveApplyEdits(edits);
@@ -2704,10 +2713,12 @@ function openPartnerEdit(memberId, entryId){
       peptide: type==="injection" ? $("#pePep").value : x.peptide, doseMg: type==="injection" ? dose : null, dosage: type==="injection" ? fmt(dose,2)+" mg" : "",
       weight: num($("#peW").value), waistCircumference: num($("#peWa").value), notes: $("#peNotes").value, auto:false}));
     if (type!=="injection"){ ne.doseMg = null; ne.type = "measure"; }
+    delete ne._pending;
     try { await liveSendEdit(memberId, {op:"upsert", entry:cleanBody(ne)}); }
     catch(_){ toast("Senden nicht möglich – bist du online?"); return; }
+    ne._pending = true;
     const i = m.e.findIndex(y=>y.id===ne.id); if (i>=0) m.e[i]=ne; else m.e.push(ne);
-    closeDlg(); toast("Gesendet ✓"); $("#view").dataset.view=""; render();
+    liveSaveCache(); closeDlg(); toast(`Gesendet ✓ – erscheint bei ${m.n||"deinem Partner"}, sobald die App dort offen ist`); $("#view").dataset.view=""; render();
   }}]);
   const setT = t => { $("#peType").querySelectorAll("button").forEach(b=>b.setAttribute("aria-pressed", String(b.dataset.t===t))); $("#peInj").style.display = t==="injection" ? "" : "none"; };
   setT(x.type==="injection"?"injection":"measure");
@@ -2878,6 +2889,7 @@ function viewLive(v, id){
     if (e.waistCircumference!=null && showWa) parts.push(`📏 ${fmt(e.waistCircumference)} cm`);
     if (e.sideEffects && e.sideEffects.length) parts.push(esc(e.sideEffects.slice(0,3).join(", ")));
     if (!parts.length) parts.push(e.weight!=null ? "⚖️ Gewicht gemessen" : "Eintrag");
+    if (e._pending) parts.push(`<span class="sub">⏳ wartet auf ${esc(m.n||"Partner")}</span>`);
     return `<div class="kv"><span>${esc(fmtDate(e.date))}<br><span class="sub">${esc(fmtTime(e.date))}</span></span><span style="text-align:right">${parts.join("<br>")}${m.ed?`<br><button type="button" class="btn ghost" data-pe="${esc(e.id)}" style="min-height:32px;padding:4px 10px;margin-top:4px">Bearb.</button>`:""}</span></div>`;
   }).join("");
   let together = "";

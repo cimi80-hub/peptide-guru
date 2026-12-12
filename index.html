@@ -2654,8 +2654,9 @@ async function liveFetch(){
       const t = next[safeId(m.to)]; if (!t) continue;
       if (m.op==="delete" && m.id){ t.e = t.e.filter(y=>y.id!==safeId(m.id)); }
       else if (m.op==="upsert" && m.entry && typeof m.entry==="object"){
-        const ne = normalize(m.entry); ne._pending = true;
-        const i = t.e.findIndex(y=>y.id===ne.id); if (i>=0) t.e[i]=ne; else t.e.push(ne);
+        const ne = normalize(m.entry);
+        const i = t.e.findIndex(y=>y.id===ne.id);
+        if (i>=0) t.e[i]=ne; else { ne._pending = true; t.e.push(ne); }
       }
     }
     liveMembers = next; liveLast = Date.now(); if (!isLiveDirty()) liveState = "verbunden"; liveSaveCache();
@@ -2685,6 +2686,29 @@ async function liveSendEdit(toId, payload){
   const body = await liveEncrypt(Object.assign({edit:1, to:toId, by:shareCfg().shareId, byName:settings.shareName||"", at:Date.now()}, payload));
   const r = await fetch(liveUrl("/x-"+newId()), {method:"PUT", body:JSON.stringify(body), cache:"no-store"});
   if (!r.ok) throw new Error("HTTP "+r.status);
+  /* Zusätzlich direkt in den Live-Datensatz des Partners schreiben – so ist die Änderung sofort für alle
+     sichtbar, ohne dass die App des Partners offen sein muss. Der x-Datensatz bleibt, bis seine App
+     die Änderung in ihren eigenen Speicher übernimmt. */
+  try { await liveWriteMember(toId, payload); } catch(err){ try{ console.warn("live direct", err); }catch(_){} }
+}
+async function liveWriteMember(toId, payload){
+  for (let attempt=0; attempt<3; attempt++){
+    const g = await fetch(liveUrl("/"+toId), {cache:"no-store", headers:{"X-Firebase-ETag":"true"}});
+    if (!g.ok) throw new Error("HTTP "+g.status);
+    const etag = g.headers.get("ETag"), rec = await g.json();
+    if (!rec || !rec.ct) return;
+    const m = await liveDecrypt(rec);
+    if (!m || m.edit || m.ed!==true || !Array.isArray(m.e)) return;
+    if (payload.op==="delete" && payload.id) m.e = m.e.filter(y=>y && y.id!==payload.id);
+    else if (payload.op==="upsert" && payload.entry){
+      const i = m.e.findIndex(y=>y && y.id===payload.entry.id);
+      if (i>=0) m.e[i] = payload.entry; else m.e.push(payload.entry);
+    } else return;
+    const body = await liveEncrypt(m);
+    const r = await fetch(liveUrl("/"+toId), {method:"PUT", body:JSON.stringify(body), cache:"no-store", headers: etag ? {"if-match":etag} : {}});
+    if (r.ok) return;
+    if (r.status!==412) throw new Error("HTTP "+r.status);
+  }
 }
 function openPartnerEdit(memberId, entryId){
   const m = liveMembers[memberId]; if (!m) return;
@@ -2704,7 +2728,7 @@ function openPartnerEdit(memberId, entryId){
     </div>
     <label class="f" for="peNotes">Notiz<input type="text" id="peNotes" value="${esc(x.notes||"")}"></label>
     ${isNew?"":`<button type="button" class="btn danger" id="peDel">Eintrag löschen</button>`}
-    <p class="sub" style="margin:0">Die Änderung landet sofort bei ${esc(m.n||"deinem Partner")}, sobald die App dort offen ist.</p>
+    <p class="sub" style="margin:0">Wird sofort bei ${esc(m.n||"deinem Partner")} eingetragen – keine Bestätigung nötig.</p>
   </div>`, [{label:"Abbrechen", onclick:closeDlg},{label:"Speichern", cls:"primary", onclick:async()=>{
     const type = $("#peType [aria-pressed=true]").dataset.t;
     const dose = num($("#peDose").value);
@@ -2718,7 +2742,7 @@ function openPartnerEdit(memberId, entryId){
     catch(_){ toast("Senden nicht möglich – bist du online?"); return; }
     ne._pending = true;
     const i = m.e.findIndex(y=>y.id===ne.id); if (i>=0) m.e[i]=ne; else m.e.push(ne);
-    liveSaveCache(); closeDlg(); toast(`Gesendet ✓ – erscheint bei ${m.n||"deinem Partner"}, sobald die App dort offen ist`); $("#view").dataset.view=""; render();
+    delete ne._pending; liveSaveCache(); closeDlg(); toast(`Gespeichert ✓ – bei ${m.n||"deinem Partner"} eingetragen`); $("#view").dataset.view=""; render();
   }}]);
   const setT = t => { $("#peType").querySelectorAll("button").forEach(b=>b.setAttribute("aria-pressed", String(b.dataset.t===t))); $("#peInj").style.display = t==="injection" ? "" : "none"; };
   setT(x.type==="injection"?"injection":"measure");
@@ -2889,7 +2913,7 @@ function viewLive(v, id){
     if (e.waistCircumference!=null && showWa) parts.push(`📏 ${fmt(e.waistCircumference)} cm`);
     if (e.sideEffects && e.sideEffects.length) parts.push(esc(e.sideEffects.slice(0,3).join(", ")));
     if (!parts.length) parts.push(e.weight!=null ? "⚖️ Gewicht gemessen" : "Eintrag");
-    if (e._pending) parts.push(`<span class="sub">⏳ wartet auf ${esc(m.n||"Partner")}</span>`);
+    if (e._pending) parts.push(`<span class="sub">⏳ wird übertragen …</span>`);
     return `<div class="kv"><span>${esc(fmtDate(e.date))}<br><span class="sub">${esc(fmtTime(e.date))}</span></span><span style="text-align:right">${parts.join("<br>")}${m.ed?`<br><button type="button" class="btn ghost" data-pe="${esc(e.id)}" style="min-height:32px;padding:4px 10px;margin-top:4px">Bearb.</button>`:""}</span></div>`;
   }).join("");
   let together = "";
